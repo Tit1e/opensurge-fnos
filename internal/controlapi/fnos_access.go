@@ -33,6 +33,7 @@ func (c *lanAccessController) prepareNAS() error {
 }
 
 func (s *Server) nasHandler() http.Handler {
+	policy := s.loadDirectPolicy()
 	routes := s.routes(func(next http.Handler) http.Handler {
 		browser := s.lan.auth(next)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -59,7 +60,11 @@ func (s *Server) nasHandler() http.Handler {
 			}
 		}
 		// NAS 的监听地址不会动态解绑，密码修改由上游会话撤销机制处理。
-		routes.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), lanGenerationKey{}, generation)))
+		ctx := context.WithValue(r.Context(), lanGenerationKey{}, generation)
+		if policy.allows(r) {
+			ctx = context.WithValue(ctx, directLANKey{}, true)
+		}
+		routes.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 

@@ -147,7 +147,7 @@ make control-build
 - Compose 手工部署：见 [Docker 部署指南](docs/fnos-port/DEPLOY.md)
 
 控制面默认监听 **`0.0.0.0:61767`**（与安装向导端口一致）。局域网模式通过
-`/enter` 跳转至密码登录页。运维级 `control-token` 在数据卷
+`/enter` 默认要求密码，可选[可信局域网免密](docs/fnos-port/FPK-USER-GUIDE.md#可信局域网免密可选)。运维级 `control-token` 在数据卷
 `state/store/control-token`。请只在可信内网暴露，不要做端口转发。
 架构与安全边界见 [Web GUI 架构](docs/gui-architecture.zh-CN.md)。
 

@@ -88,7 +88,7 @@ http://<NAS-IP>:61767/enter
 docker exec opensurge cat /var/lib/opensurge/store/initial-password
 ```
 
-登录后在快捷设置中更改管理密码（12–128 个字符）。修改成功会撤销所有浏览器会话并移除初始密码文件。忘记密码时，先停止应用或容器，在数据卷 `state/store` 内将 `lan-access.json` 移到受保护的备份位置，再启动应用生成新的初始密码。保留其他配置和状态文件。使用反向代理时保留原始 Host（含非默认端口），由代理设置 `X-Forwarded-Proto`。仅在可信内网使用 HTTP。
+登录后在快捷设置中更改管理密码（12–128 个字符）。修改成功会撤销所有浏览器会话并移除初始密码文件。忘记密码时，先停止应用或容器，在数据卷 `state/store` 内将 `lan-access.json` 移到受保护的备份位置，再启动应用生成新的初始密码。保留其他配置和状态文件。使用反向代理时保留原始 Host（含非默认端口），由代理设置 `X-Forwarded-Proto`。仅在可信内网使用 HTTP。可选[可信局域网免密](FPK-USER-GUIDE.md#可信局域网免密可选)，默认关闭。
 
 compose 需监听 `0.0.0.0`，且配置中 `gateway.lan_ip`（或环境变量
 `OPENSURGE_BASE_URL`）与浏览器地址一致，否则 Host 校验失败。

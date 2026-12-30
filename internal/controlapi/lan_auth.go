@@ -113,6 +113,10 @@ func (c *lanAccessController) authenticated(r *http.Request, renew bool) (*lanSe
 
 func (c *lanAccessController) auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if directLAN(r) {
+			next.ServeHTTP(w, r)
+			return
+		}
 		session, token := c.authenticated(r, true)
 		if session == nil {
 			writeError(w, 401, "authentication_required", "enter the management password")
@@ -137,7 +141,7 @@ func (c *lanAccessController) handleSession(w http.ResponseWriter, r *http.Reque
 	if session != nil {
 		setLANSessionCookie(w, r, token, c.now())
 	}
-	writeJSON(w, 200, map[string]any{"mode": "lan", "authenticated": session != nil, "fnos": c.owner.lanMode(), "local_client": c.isLocalClient(r)})
+	writeJSON(w, 200, map[string]any{"mode": "lan", "authenticated": session != nil || directLAN(r), "fnos": c.owner.lanMode(), "local_client": c.isLocalClient(r)})
 }
 
 // This is only a presentation hint. Local clients using the LAN listener still
@@ -251,7 +255,7 @@ func (c *lanAccessController) handleChangePassword(w http.ResponseWriter, r *htt
 	defer c.opMu.Unlock()
 	// Recheck after acquiring the mutation lock: another reset may have revoked
 	// the request's session while it was waiting.
-	if session, _ := c.authenticated(r, false); session == nil {
+	if session, _ := c.authenticated(r, false); session == nil && !directLAN(r) {
 		writeError(w, 401, "authentication_required", "enter the management password")
 		return
 	}
