@@ -47,6 +47,7 @@ type ConfigurationRunner interface {
 type ProfileApplyResult struct {
 	Revision string
 	Reloaded bool
+	Rollback *ConfigurationRollback
 }
 
 // Candidate starts fit inside the existing Helper and Web deadlines. The
@@ -88,18 +89,37 @@ func (DirectRunner) StartPolicyWorkspace(ctx context.Context, configPath string,
 	})
 }
 
-func (DirectRunner) SetManual(ctx context.Context, _ string, cfg macosnetwork.ManualConfig) error {
+func (DirectRunner) SetManual(ctx context.Context, configPath string, manual macosnetwork.ManualConfig) error {
 	if os.Geteuid() != 0 {
 		return fmt.Errorf("privileged helper is required")
 	}
-	return macosnetwork.SetManual(ctx, cfg)
+	cfg, err := config.Load(configPath)
+	if err != nil {
+		return err
+	}
+	return runtime.WithLifecycleLock(cfg, func() error {
+		if err := macosnetwork.CaptureDHCPDNS(ctx, cfg, manual); err != nil {
+			return fmt.Errorf("capture DNS before changing IPv4: %w", err)
+		}
+		return macosnetwork.SetManual(ctx, manual)
+	})
 }
 
-func (DirectRunner) SetDHCP(ctx context.Context, _ string, service string) error {
+func (DirectRunner) SetDHCP(ctx context.Context, configPath string, service string) error {
 	if os.Geteuid() != 0 {
 		return fmt.Errorf("privileged helper is required")
 	}
-	return macosnetwork.SetDHCP(ctx, service)
+	if err := macosnetwork.SetDHCP(ctx, service); err != nil {
+		return err
+	}
+	// A cleanup failure cannot prevent recovery of the Mac. A DHCP-mode
+	// service will never consume the old static-transition snapshot.
+	if cfg, err := config.LoadRecovery(configPath); err == nil {
+		if err := runtime.NewPaths(cfg).SaveDHCPDNS(nil); err != nil {
+			log.Printf("clear DHCP DNS snapshot: %v", err)
+		}
+	}
+	return nil
 }
 
 func (DirectRunner) ProbeDHCP(ctx context.Context, _ string, interfaceName string, timeout time.Duration) ([]string, error) {
@@ -114,6 +134,7 @@ type HelperClient struct {
 }
 
 type HelperRequest struct {
+	LANShortcut        *lanSettings               `json:"lan_shortcut,omitempty"`
 	Action             string                     `json:"action"`
 	ConfigPath         string                     `json:"config_path"`
 	Manual             *macosnetwork.ManualConfig `json:"manual,omitempty"`
@@ -127,6 +148,9 @@ type HelperRequest struct {
 	WatchProgress      bool                       `json:"watch_progress,omitempty"`
 	WatchPolicyResults bool                       `json:"watch_policy_results,omitempty"`
 	Workspace          *PolicyWorkspaceInput      `json:"workspace,omitempty"`
+
+	// Set for automatic restarts initiated from a particular health sample.
+	ExpectedRuntimeStart *time.Time `json:"expected_runtime_start,omitempty"`
 }
 
 type HelperResponse struct {
@@ -135,13 +159,20 @@ type HelperResponse struct {
 	DHCPServers  []string                 `json:"dhcp_servers,omitempty"`
 	Revision     string                   `json:"revision,omitempty"`
 	Reloaded     bool                     `json:"reloaded,omitempty"`
+	ReloadPhase  gateway.ReloadPhase      `json:"reload_phase,omitempty"`
+	Rollback     *ConfigurationRollback   `json:"rollback,omitempty"`
 	Progress     *gateway.Progress        `json:"progress,omitempty"`
 	Workspace    *PolicyWorkspaceResponse `json:"workspace,omitempty"`
+	DNSPreview   *CustomDNSPreview        `json:"custom_dns_preview,omitempty"`
 	PolicyResult *mihomo.ProxyDelayResult `json:"policy_result,omitempty"`
 }
 
 func (c HelperClient) Run(ctx context.Context, action, configPath string) error {
-	_, err := c.call(ctx, HelperRequest{Action: action, ConfigPath: configPath})
+	request := HelperRequest{Action: action, ConfigPath: configPath}
+	if start, ok := gateway.ExpectedRuntimeStart(ctx); action == "restart-mihomo" && ok {
+		request.ExpectedRuntimeStart = &start
+	}
+	_, err := c.call(ctx, request)
 	return err
 }
 
@@ -167,7 +198,7 @@ func (c HelperClient) ProbeDHCP(ctx context.Context, configPath, interfaceName s
 
 func (c HelperClient) ApplyProfile(ctx context.Context, configPath, revision string, payload []byte, sourceDigest, overlayDigest string) (ProfileApplyResult, error) {
 	response, err := c.call(ctx, HelperRequest{Action: "config-apply-profile", ConfigPath: configPath, Revision: revision, Payload: payload, SourceDigest: sourceDigest, OverlayDigest: overlayDigest})
-	return ProfileApplyResult{Revision: response.Revision, Reloaded: response.Reloaded}, err
+	return ProfileApplyResult{Revision: response.Revision, Reloaded: response.Reloaded, Rollback: response.Rollback}, err
 }
 
 func (c HelperClient) ApplyDevicePolicy(ctx context.Context, configPath, revision string, payload []byte) (string, error) {
@@ -182,7 +213,7 @@ func (c HelperClient) ApplyControlConfig(ctx context.Context, configPath, revisi
 
 func (c HelperClient) ApplyTailscale(ctx context.Context, configPath, revision string, payload []byte) (ProfileApplyResult, error) {
 	response, err := c.call(ctx, HelperRequest{Action: "config-apply-tailscale", ConfigPath: configPath, Revision: revision, Payload: payload})
-	return ProfileApplyResult{Revision: response.Revision, Reloaded: response.Reloaded}, err
+	return ProfileApplyResult{Revision: response.Revision, Reloaded: response.Reloaded, Rollback: response.Rollback}, err
 }
 
 func (c HelperClient) ForgetTailscaleIdentity(ctx context.Context, configPath, revision string) (string, error) {
@@ -229,7 +260,11 @@ func (c HelperClient) call(ctx context.Context, request HelperRequest) (HelperRe
 			continue
 		}
 		if !response.OK {
-			return HelperResponse{}, fmt.Errorf("%s", response.Error)
+			err := errors.New(response.Error)
+			if response.ReloadPhase != "" {
+				err = &helperReloadError{message: response.Error, phase: response.ReloadPhase}
+			}
+			return response, err
 		}
 		return response, nil
 	}
@@ -252,8 +287,15 @@ func ServeHelper(ctx context.Context, socketPath, allowedRoot, socketGroup strin
 	if err := sleepManager.Reconcile(reconcileCtx); err != nil {
 		retrySystemSleepRelease(ctx, sleepManager, err)
 	}
-	if err := reconcilePreparedPolicyEngine(allowedRoot); err != nil {
-		return fmt.Errorf("reconcile prepared policy engine: %w", err)
+	return serveHelper(ctx, socketPath, allowedRoot, socketGroup, sleepManager, policyManager, reconcilePreparedPolicyEngine)
+}
+
+func serveHelper(ctx context.Context, socketPath, allowedRoot, socketGroup string, sleepManager *systemSleepLeaseManager, policyManager *helperPolicyLeases, reconcilePrepared func(string) error) error {
+	if err := reconcilePrepared(allowedRoot); err != nil {
+		// Keep the recovery channel available. Engine transitions still check
+		// the prepared journal under the shared lifecycle lock before taking
+		// ownership of its cache and tsnet identity.
+		log.Printf("OpenSurge prepared policy engine cleanup pending; helper remains available: %v", err)
 	}
 	_ = os.Remove(socketPath)
 	listener, err := net.Listen("unix", socketPath)
@@ -306,7 +348,7 @@ func handleHelperConnWithManagers(ctx context.Context, conn net.Conn, allowedRoo
 	defer conn.Close()
 	_ = conn.SetDeadline(time.Now().Add(helperConnectionTimeout))
 	var request HelperRequest
-	if err := json.NewDecoder(ioLimitReader(conn, 20<<20)).Decode(&request); err != nil {
+	if err := json.NewDecoder(ioLimitReader(conn, 32<<20)).Decode(&request); err != nil {
 		_ = json.NewEncoder(conn).Encode(HelperResponse{Error: err.Error()})
 		return
 	}
@@ -332,8 +374,16 @@ func handleHelperConnWithManagers(ctx context.Context, conn net.Conn, allowedRoo
 	if err == nil {
 		err = requireTrustedRuntime(cfg, allowedRoot)
 	}
-	if err == nil && (request.Action == "start" || request.Action == "reload" || request.Action == "restart-mihomo" || request.Action == "config-apply-profile" || request.Action == "config-apply-tailscale") {
+	if err == nil && (request.Action == "start" || request.Action == "reload" || request.Action == "config-apply-profile" || request.Action == "config-apply-tailscale") {
 		err = requireTrustedStartInputs(cfg, allowedRoot)
+	}
+	if err == nil && request.Action == "restart-mihomo" {
+		err = requireTrustedRestartInputs(cfg, allowedRoot)
+	}
+	if err == nil && request.Action == "custom-dns-preview" {
+		// Preview renders profiles but never executes mihomo or dnsmasq. Keep
+		// the same trust checks for files it can read without requiring binaries.
+		err = requireTrustedProfileInputs(cfg, allowedRoot)
 	}
 	if err == nil && request.Action == "policy-workspace" {
 		if _, exists, stateErr := runtime.LoadState(runtime.NewPaths(cfg).StateFile); stateErr != nil {
@@ -358,6 +408,10 @@ func handleHelperConnWithManagers(ctx context.Context, conn net.Conn, allowedRoo
 	}
 	if request.Action == "policy-workspace-hold" {
 		servePolicyWorkspaceLease(ctx, conn, cfg, policyManager, err)
+		return
+	}
+	if request.Action == "lan-shortcut-hold" {
+		serveLANShortcutLease(ctx, conn, request.LANShortcut, err)
 		return
 	}
 	if request.Action == "sleep-prevention-hold" {
@@ -406,10 +460,10 @@ func handleHelperConnWithManagers(ctx context.Context, conn net.Conn, allowedRoo
 		}()
 	}
 	response := HelperResponse{}
-	if err == nil && policyManager != nil && strings.HasPrefix(request.Action, "config-") {
-		// Serialize configuration edits with policy requests. The DirectRunner
-		// then holds the cross-process lifecycle lock continuously across prepared
-		// cleanup, validation, persistence, reload, and rollback.
+	if err == nil && policyManager != nil && (strings.HasPrefix(request.Action, "config-") || request.Action == "custom-dns-preview") {
+		// Serialize configuration edits and DNS previews with policy requests.
+		// Each runner also holds the cross-process lifecycle lock; preview only
+		// renders private temporary artifacts and never cleans up an engine.
 		policyManager.mu.Lock()
 		defer policyManager.mu.Unlock()
 	}
@@ -428,6 +482,14 @@ func handleHelperConnWithManagers(ctx context.Context, conn net.Conn, allowedRoo
 		}
 		runner := DirectRunner{}
 		switch request.Action {
+		case "custom-dns-preview":
+			if request.Workspace == nil {
+				err = fmt.Errorf("custom DNS preview snapshot is required")
+			} else {
+				var preview CustomDNSPreview
+				preview, err = runner.PreviewCustomDNS(ctx, configPath, *request.Workspace)
+				response.DNSPreview = &preview
+			}
 		case "policy-workspace":
 			if request.Workspace == nil || policyManager == nil {
 				err = fmt.Errorf("policy workspace lease is required")
@@ -450,6 +512,9 @@ func handleHelperConnWithManagers(ctx context.Context, conn net.Conn, allowedRoo
 				err = runner.Run(ctx, request.Action, configPath)
 			}
 		case "stop", "reload", "restart-mihomo":
+			if request.Action == "restart-mihomo" && request.ExpectedRuntimeStart != nil {
+				ctx = gateway.WithExpectedRuntimeStart(ctx, *request.ExpectedRuntimeStart)
+			}
 			err = runner.Run(ctx, request.Action, configPath)
 		case "network-set-manual":
 			if request.Manual == nil {
@@ -462,9 +527,7 @@ func handleHelperConnWithManagers(ctx context.Context, conn net.Conn, allowedRoo
 				err = runner.SetDHCP(ctx, configPath, request.NetworkService)
 			}
 		case "dhcp-probe":
-			if request.Interface != cfg.Gateway.Interface {
-				err = fmt.Errorf("DHCP probe interface does not match configured gateway interface")
-			} else {
+			if err = validateHelperDHCPProbe(cfg, request.Interface); err == nil {
 				timeout := time.Duration(request.TimeoutMillis) * time.Millisecond
 				if timeout < time.Second || timeout > 10*time.Second {
 					timeout = 3 * time.Second
@@ -474,6 +537,7 @@ func handleHelperConnWithManagers(ctx context.Context, conn net.Conn, allowedRoo
 		case "config-apply-profile":
 			result, applyErr := runner.ApplyProfile(ctx, configPath, request.Revision, request.Payload, request.SourceDigest, request.OverlayDigest)
 			response.Revision, response.Reloaded, err = result.Revision, result.Reloaded, applyErr
+			response.Rollback = result.Rollback
 		case "config-apply-device-policy":
 			response.Revision, err = runner.ApplyDevicePolicy(ctx, configPath, request.Revision, request.Payload)
 		case "config-apply-control":
@@ -481,6 +545,7 @@ func handleHelperConnWithManagers(ctx context.Context, conn net.Conn, allowedRoo
 		case "config-apply-tailscale":
 			result, applyErr := runner.ApplyTailscale(ctx, configPath, request.Revision, request.Payload)
 			response.Revision, response.Reloaded, err = result.Revision, result.Reloaded, applyErr
+			response.Rollback = result.Rollback
 		case "config-forget-tailscale-identity":
 			response.Revision, err = runner.ForgetTailscaleIdentity(ctx, configPath, request.Revision)
 		}
@@ -488,6 +553,10 @@ func handleHelperConnWithManagers(ctx context.Context, conn net.Conn, allowedRoo
 	response.OK = err == nil
 	if err != nil {
 		response.Error = err.Error()
+		var reloadErr *gateway.ReloadError
+		if errors.As(err, &reloadErr) {
+			response.ReloadPhase = reloadErr.Phase
+		}
 	}
 	_ = json.NewEncoder(conn).Encode(response)
 }
@@ -518,7 +587,10 @@ func retrySystemSleepRelease(ctx context.Context, manager *systemSleepLeaseManag
 }
 
 func loadHelperConfig(action, configPath string) (config.Config, error) {
-	if action == "stop" || action == "restart-mihomo" || action == "policy-workspace" || action == "policy-workspace-hold" {
+	if action == "lan-shortcut-hold" || action == "stop" || action == "config-apply-control" || action == "network-set-dhcp" || action == "dhcp-probe" {
+		return config.LoadRecovery(configPath)
+	}
+	if action == "restart-mihomo" || action == "policy-workspace" || action == "policy-workspace-hold" || action == "custom-dns-preview" {
 		return config.LoadRuntime(configPath)
 	}
 	return config.Load(configPath)
@@ -534,7 +606,7 @@ func reconcilePreparedPolicyEngine(allowedRoot string) error {
 	if err := requireRootOwnedConfig(path); err != nil {
 		return err
 	}
-	cfg, err := config.LoadRuntime(path)
+	cfg, err := config.LoadRecovery(path)
 	if err != nil {
 		return err
 	}
@@ -546,7 +618,9 @@ func reconcilePreparedPolicyEngine(allowedRoot string) error {
 
 func helperActionAllowed(action string) bool {
 	switch action {
-	case "start", "stop", "reload", "restart-mihomo", "network-set-manual", "network-set-dhcp", "dhcp-probe", "config-apply-profile", "config-apply-device-policy", "config-apply-control", "config-apply-tailscale", "config-forget-tailscale-identity", "sleep-prevention-hold", "policy-workspace", "policy-workspace-hold":
+	case "lan-shortcut-hold":
+		return true
+	case "start", "stop", "reload", "restart-mihomo", "network-set-manual", "network-set-dhcp", "dhcp-probe", "config-apply-profile", "config-apply-device-policy", "config-apply-control", "config-apply-tailscale", "config-forget-tailscale-identity", "sleep-prevention-hold", "policy-workspace", "policy-workspace-hold", "custom-dns-preview":
 		return true
 	default:
 		return false
@@ -563,7 +637,7 @@ func helperGatewayLifecycleAction(action string) bool {
 }
 
 func validateHelperNetworkTarget(ctx context.Context, cfg config.Config, service, interfaceName string) error {
-	if interfaceName != cfg.Gateway.Interface {
+	if strings.TrimSpace(interfaceName) == "" || interfaceName != cfg.Gateway.Interface {
 		return fmt.Errorf("network interface does not match configured gateway interface")
 	}
 	actual, err := macosnetwork.ServiceInterface(ctx, service)
@@ -572,6 +646,13 @@ func validateHelperNetworkTarget(ctx context.Context, cfg config.Config, service
 	}
 	if actual != interfaceName {
 		return fmt.Errorf("network service %q uses %s, not configured interface %s", service, actual, interfaceName)
+	}
+	return nil
+}
+
+func validateHelperDHCPProbe(cfg config.Config, interfaceName string) error {
+	if strings.TrimSpace(interfaceName) == "" || interfaceName != cfg.Gateway.Interface {
+		return fmt.Errorf("DHCP probe interface does not match configured gateway interface")
 	}
 	return nil
 }
@@ -625,6 +706,24 @@ func requireTrustedStartInputs(cfg config.Config, allowedRoot string) error {
 			return fmt.Errorf("dhcp.binary: %w", err)
 		}
 	}
+	return requireTrustedProfileInputs(cfg, allowedRoot)
+}
+
+// Restart uses the rendered core config and its existing working directory.
+// dnsmasq and the next device-policy draft are not inputs to this operation.
+// Keep the profile and tsnet checks: the profile digest and working directory
+// are still used by the gateway's applied-config restart contract.
+func requireTrustedRestartInputs(cfg config.Config, allowedRoot string) error {
+	if err := requireTrustedFile(cfg.Mihomo.Config, allowedRoot, false); err != nil {
+		return fmt.Errorf("mihomo.config: %w", err)
+	}
+	restart := cfg
+	restart.DHCP.Enabled = false
+	restart.DevicePolicy.File = ""
+	return requireTrustedStartInputs(restart, allowedRoot)
+}
+
+func requireTrustedProfileInputs(cfg config.Config, allowedRoot string) error {
 	if cfg.Mihomo.Profile != "" {
 		if err := requireTrustedFile(cfg.Mihomo.Profile, allowedRoot, false); err != nil {
 			return fmt.Errorf("mihomo.profile: %w", err)

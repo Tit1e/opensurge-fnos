@@ -20,7 +20,8 @@ import (
 	"open-mihomo-gateway/internal/runtime"
 )
 
-const defaultConfigPath = "examples/config.example.yaml"
+// The PKG build sets this to the installed gateway configuration.
+var defaultConfigPath = "examples/config.example.yaml"
 
 var (
 	fetchProxyGroups    = mihomo.FetchProxyGroups
@@ -84,6 +85,10 @@ func run(args []string) int {
 		lifecycleAction = startGatewayConfig
 	case "stop":
 		lifecycleAction = stopGatewayConfig
+	case "upgrade-check":
+		lifecycleAction = gateway.CheckUpgradeConfig
+	case "upgrade-stop":
+		lifecycleAction = gateway.StopForUpgradeConfig
 	case "reload":
 		lifecycleAction = reloadGatewayConfig
 	case "restart-mihomo":
@@ -100,7 +105,12 @@ func run(args []string) int {
 	}
 
 	loadConfig := config.LoadRuntime
-	if commandRequiresDesiredPolicy(command) {
+	if command == "status" || command == "logs" || command == "snapshot" {
+		// Recovery observations must remain available when the next deployment
+		// is invalid. Parsing and the paths needed to find runtime data still
+		// have to succeed; doctor keeps its full desired-config validation.
+		loadConfig = config.LoadRecovery
+	} else if commandRequiresDesiredPolicy(command) {
 		loadConfig = config.Load
 	}
 	cfg, err := loadConfig(*configPath)
@@ -284,14 +294,14 @@ func run(args []string) int {
 		}
 		fmt.Print(formatProviderUpdate(provider))
 	case "render-mihomo":
-		rendered, err := mihomo.RenderConfig(cfg)
+		rendered, err := mihomo.RenderConfig(gateway.WithDNSPreview(ctx, cfg))
 		if err != nil {
 			return writeErrorExit(command, jsonOutput, 1, "render-mihomo", err)
 		}
 		fmt.Print(rendered)
 	case "validate-mihomo":
 		paths := runtime.NewPaths(cfg)
-		if err := mihomo.New(cfg, paths).ValidateConfig(); err != nil {
+		if err := mihomo.New(gateway.WithDNSPreview(ctx, cfg), paths).ValidateConfig(); err != nil {
 			return writeErrorExit(command, jsonOutput, 1, "validate-mihomo", err)
 		}
 		if jsonOutput {
@@ -1049,7 +1059,7 @@ func printUsage(out *os.File) {
 	fmt.Fprintf(out, `OpenSurge for Mac
 
 Usage:
-  omg <command> --config <path>
+  omg <command> [--config <path>]
 
 Commands:
   start    prepare runtime state and start gateway services

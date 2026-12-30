@@ -164,6 +164,17 @@ func TestRenderConfigSameLANDNSOnly(t *testing.T) {
 	cfg.Gateway.Mode = config.GatewayModeSameLAN
 	cfg.DHCP.Enabled = false
 	cfg.DNS.Upstream = "127.0.0.1#1053"
+	cfg.Transparent.Mode = config.TransparentModeTUN
+	cfg.DevicePolicy.File = filepath.Join(t.TempDir(), "devices.json")
+	if err := os.WriteFile(cfg.DevicePolicy.File, []byte(`{
+  "profiles": [{"id":"home","default_policies":["DIRECT"]}],
+  "devices": [{"id":"console","mac":"aa:bb:cc:dd:ee:05","ipv4":"192.168.50.190","profile":"home","gateway_target":"upstream_router"}]
+}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.Validate(cfg); err != nil {
+		t.Fatalf("same-LAN with retained bypass: %v", err)
+	}
 	paths := runtime.NewPaths(cfg)
 	rendered, err := RenderConfig(cfg, paths)
 	if err != nil {
@@ -182,7 +193,9 @@ func TestRenderConfigSameLANDNSOnly(t *testing.T) {
 	}
 	for _, notWant := range []string{
 		"dhcp-range=",
-		"dhcp-option=option:router",
+		"dhcp-option=",
+		"dhcp-host=",
+		"opensurge-router-bypass",
 		"log-dhcp",
 		"dhcp-leasefile=",
 	} {
@@ -323,5 +336,33 @@ func TestDNSMasqAcceptsDownstreamIPv6RAConfig(t *testing.T) {
 	}
 	if output, err := exec.Command(binary, "--test", "--conf-file="+conf).CombinedOutput(); err != nil {
 		t.Fatalf("dnsmasq rejected IPv6 RA config: %v: %s", err, strings.TrimSpace(string(output)))
+	}
+}
+
+func TestCustomDNSOwnsSystemHostsWithoutDisablingDHCPNames(t *testing.T) {
+	cfg := config.Default()
+	cfg.Mihomo.ProfileCustomDNSDigest = strings.Repeat("a", 64)
+	rendered, err := RenderConfig(cfg, runtime.NewPaths(cfg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(rendered, "no-hosts") || !strings.Contains(rendered, "domain=lan") || strings.Contains(rendered, "dhcp-ignore-names") {
+		t.Fatal(rendered)
+	}
+	cfg.Mihomo.ProfileCustomDNSDigest = ""
+	rendered, err = RenderConfig(cfg, runtime.NewPaths(cfg))
+	if err != nil || strings.Contains(rendered, "no-hosts") {
+		t.Fatalf("disabled: %v %s", err, rendered)
+	}
+}
+
+func TestManagementShortcutUsesLiveLoopbackResolver(t *testing.T) {
+	cfg := config.Default()
+	rendered, err := RenderConfig(cfg, runtime.NewPaths(cfg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(rendered, "server=/open.surge/127.0.0.1#61769") || strings.Contains(rendered, "address=/open.surge/") {
+		t.Fatal("management alias must use the current LAN binding, not a gateway IP snapshot")
 	}
 }

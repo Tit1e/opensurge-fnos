@@ -103,7 +103,7 @@ func (s *Server) runAutostartAction(kind, topology string, recovery RecoveryStat
 		return err
 	}
 	s.gatewayActivity.update(op)
-	s.runOperation(op, topology, recovery, startWorkspace, nil)
+	s.runOperation(context.Background(), op, topology, recovery, startWorkspace, nil)
 	saved, err := s.store.Operation(op.ID)
 	if err != nil {
 		return err

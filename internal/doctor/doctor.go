@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"open-mihomo-gateway/internal/config"
+	"open-mihomo-gateway/internal/gateway"
 	"open-mihomo-gateway/internal/ipv6packet"
 	"open-mihomo-gateway/internal/macosnetwork"
 	"open-mihomo-gateway/internal/mihomo"
@@ -50,8 +51,8 @@ func Run(cfg config.Config) Report {
 		if bootErr == nil && state.BelongsToBoot(boot) && state.PIDMihomo > 0 {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			if cfg.Transparent.TUNEnabled() && cfg.Transparent.TUNAutoRoute {
-				err := macosnetwork.VerifyMacTUNRoutes(ctx, cfg.Transparent.TUNDevice)
-				check := Check{Name: "Mac IPv4/IPv6 TUN routes", OK: err == nil}
+				err := macosnetwork.VerifyMacTUNRoutes(ctx, cfg.Transparent.TUNDevice, state.MacTUNIPv6)
+				check := Check{Name: "Mac TUN routes", OK: err == nil}
 				if err != nil {
 					check.Message = err.Error()
 				}
@@ -92,7 +93,7 @@ func validateMihomoConfigWithEngine(cfg config.Config) error {
 		return err
 	}
 	defer os.RemoveAll(dir)
-	copy := cfg
+	copy := gateway.WithDNSPreview(context.Background(), cfg)
 	copy.Runtime.Dir = dir
 	copy.Mihomo.Config = filepath.Join(dir, "mihomo.yaml")
 	paths := runtime.NewPaths(copy)

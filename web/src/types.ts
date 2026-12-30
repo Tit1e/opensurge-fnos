@@ -9,6 +9,8 @@ export type GatewayPresentation = {
   diagnosis_warning: boolean
 }
 
+export type TunStack = 'mixed' | 'gvisor' | 'system'
+
 export type GatewayStatus = {
   gateway: string
   runtime_state?: 'none' | 'active' | 'interrupted'
@@ -19,6 +21,7 @@ export type GatewayStatus = {
   mihomo: string
   mihomo_error?: string
   tun?: string
+  tun_stack?: TunStack
   tun_interface?: string
   tun_error?: string
   pf_anchor: string
@@ -33,6 +36,7 @@ export type GatewayStatus = {
   native_ipv6_available: boolean
   ipv6_reason?: string
   client_count: number
+  devices_error?: string
 }
 
 export type TakeoverState = 'ready' | 'waiting' | 'stopped' | 'disabled' | 'failed' | 'interrupted'
@@ -50,7 +54,14 @@ export type DoctorRunStatus = {
   completed_at?: string
 }
 export type Lease = { ip: string; mac: string; hostname?: string; registered_name?: string; expires_at: string; online: boolean }
-export type ProxyGroup = { name: string; type: string; selected: string; options: string[] }
+export type ProxyGroup = {
+  name: string
+  type: string
+  selected: string
+  selected_probe_id?: string
+  options: string[]
+  option_probe_ids?: string[]
+}
 export type LocalRoutingMode = 'rule' | 'global' | 'direct'
 export type LocalRouting = {
   schema_version: number
@@ -64,6 +75,8 @@ export type LocalRouting = {
   warning?: string
 }
 export type ProxyHealthEntry = {
+  probe_id?: string
+  selected_probe_id?: string
   name: string
   display_name?: string
   role?: 'tailnet' | 'exit_node'
@@ -81,7 +94,7 @@ export type ProxyHealthSnapshot = { schema_version: number; test_url: string; pr
 export type ProxyHealthTestResponse = {
   schema_version: number
   test_url: string
-  results: Array<{ name: string; status: ProxyHealthEntry['status']; delay_ms?: number; tested_at: string; test_url: string; error?: string }>
+  results: Array<{ name: string; probe_id?: string; status: ProxyHealthEntry['status']; delay_ms?: number; tested_at: string; test_url: string; error?: string }>
 }
 export type PolicyWorkspaceRequest =
   | { action: 'read' }
@@ -103,7 +116,7 @@ export type NetworkInterfaceOption = { interface: string; network_service: strin
 export type NetworkInterfacesResponse = { schema_version: number; interfaces: NetworkInterfaceOption[] }
 export type NetworkDefaults = { schema_version: number; mode: 'same_lan' | 'same_wifi_dhcp'; snapshot: NetworkSnapshot; gateway_ipv4: string; lan_prefix_len?: number; dhcp_range_start?: string; dhcp_range_end?: string; bypass_gateway?: string; bypass_dns: string[]; warnings: string[]; blockers: string[] }
 export type Recovery = { stage: string; topology?: string; required: boolean; updated_at?: string; recovery_notes?: string; network_snapshot?: NetworkSnapshot; client_validation_skipped?: boolean }
-export type GatewayPlan = { schema_version: number; revision: string; topology: string; snapshot: NetworkSnapshot; protected_ipv4: string[]; dhcp_servers: string[]; warnings: string[]; blockers: string[] }
+export type GatewayPlan = { dns_conflict?: boolean; system_dns_adaptations?: SystemDNSAdaptation[]; schema_version: number; revision: string; topology: string; snapshot: NetworkSnapshot; protected_ipv4: string[]; dhcp_servers: string[]; warnings: string[]; blockers: string[] }
 export type Operation = {
   id: string; kind: string; state: string; error?: string
   phase?: string; phase_started_at?: string; notices?: string[]
@@ -116,8 +129,8 @@ export type ControlConfig = {
   gateway: { mode: 'same_lan' | 'same_wifi_dhcp' | 'isolated_lan'; interface: string; lan_ip: string; lan_prefix_len: number; upstream_interface: string }
   dhcp: { enabled: boolean; range_start: string; range_end: string; lease_time: string; domain: string; bypass_gateway: string; bypass_dns: string[] }
   dns: { listen: string; upstream: string; ipv6: boolean }
-  mihomo: { store_fake_ip: boolean }
-  transparent: { mode: 'off' | 'tun'; strict_route: boolean; tun_ipv6: 'off' | 'auto' | 'always'; ipv6_shared_l2_ready?: boolean }
+  mihomo: { store_fake_ip: boolean; sniffer_enabled: boolean }
+  transparent: { mac_tun_ipv6?: boolean; mode: 'off' | 'tun'; strict_route: boolean; tun_stack?: TunStack; tun_ipv6: 'off' | 'auto' | 'always'; ipv6_shared_l2_ready?: boolean }
   local_system_proxy: { enabled: boolean }
   local_system_dns?: { enabled: boolean }
   device_policy: { enabled: boolean; protected_ipv4: string[] }
@@ -235,6 +248,8 @@ export type Source = {
   effective_inventory?: SourceInventory
   overlay_compatible?: boolean
   overlay_validation?: string
+  dns_conflict?: boolean
+  system_dns_adaptations?: SystemDNSAdaptation[]
 }
 
 export type SourceInventory = {
@@ -259,7 +274,7 @@ export type ProfileOverlayDocument = {
   proxy_providers: ProfileOverlayMappingOps
   proxy_groups: ProfileOverlaySequenceOps & { patch: ProfileOverlayGroupPatch[] }
   rule_providers: ProfileOverlayMappingOps
-  dns: { merge: Record<string, unknown>; append: Record<string, unknown[]> }
+  dns: { merge: Record<string, unknown>; replace?: Record<string, unknown>; append: Record<string, unknown[]>; remove?: string[] }
 }
 export type ProfileOverlay = {
   schema_version: number
@@ -270,7 +285,28 @@ export type ProfileOverlay = {
   applied: boolean
   validation: string
 }
+export type DNSReference = {
+  overrides?: { target: string; source: string; digest: string }
+  field: string
+  target: string
+  effective: string
+  source: string
+  source_digest: string
+  purpose: string
+  service: 'self' | 'independent'
+}
+
+export type SystemDNSAdaptation = {
+  field: string
+  original: string
+  action: 'bound_captured' | 'deferred_to_start' | 'omitted' | 'removed_fallback' | 'temporary_bootstrap' | 'fallback_bootstrap' | 'kept_explicit' | 'unavailable' | 'engine_default'
+  effective?: string
+}
+
 export type ProfileOverlayPreview = {
+  dns_references?: DNSReference[]
+  system_dns_adaptations?: SystemDNSAdaptation[]
+  blockers?: string[]
   schema_version: number
   source_id: string
   source_yaml: string
@@ -296,7 +332,7 @@ export type AppliedDeviceEgressMode = DeviceEgressMode | 'legacy_fallback'
 export type DeviceGatewayTarget = 'opensurge' | 'upstream_router'
 export type PolicyAdjustment = { slot: string; effect: 'inherit_global' | 'skip_rule' | 'filter_candidates'; missing_targets: string[]; selected?: string }
 export type CompiledDevice = { id: string; mac: string; ipv4: string; profile: string; gateway_target?: DeviceGatewayTarget | ''; egress_mode?: AppliedDeviceEgressMode | ''; configured_egress_mode?: AppliedDeviceEgressMode; policy_adjustments?: PolicyAdjustment[]; ipv6_blocked?: boolean; groups: Record<string, string>; rule_matches?: Record<string, PolicyRule['match']> }
-export type ObservedDevice = { ip: string; mac?: string; active_connections: number; neighbor_observed: boolean }
+export type ObservedDevice = { ip: string; mac?: string; active_connections: number; neighbor_observed: boolean; mac_conflict?: boolean; observed_macs?: string[] }
 export type DevicesResponse = {
   desired_digest?: string
   applied_digest?: string
@@ -441,3 +477,13 @@ export type ConnectionObservation = DeviceTraffic & {
   inventory_error?: string
   connections: ObservedConnection[]
 }
+
+export type CustomDNSMode = 'merge' | 'replace'
+export type CustomDNSDocument = { schema_version: number; enabled: boolean; mode?: CustomDNSMode | ''; yaml: string }
+export type DNSPreviewSource = Pick<Source, 'id' | 'name' | 'digest'>
+export type CustomDNSDraft = { empty_nameserver?: boolean; uses_default_upstreams?: boolean; schema_version: number; revision: string; document: CustomDNSDocument; desired: boolean; applied: boolean; hosts: number; policies: number }
+export type CustomDNSChange = { field: string; before: string; after: string; source: string }
+export type CustomDNSImport = { document: CustomDNSDocument; sections: string[] }
+export type CustomDNSPreview = { changes: CustomDNSChange[]; warnings: string[]; blockers: string[]; final_yaml: string; base_yaml: string; overlay_yaml: string; custom_yaml: string; managed_changes: CustomDNSChange[]; mac_ready: boolean; downstream_ready: boolean; dns_references: DNSReference[]; system_dns_adaptations?: SystemDNSAdaptation[] }
+
+export type DeviceIdentityUpdate = { device_id: string; from_ipv4: string; from_mac: string; to_ipv4: string; to_mac: string }

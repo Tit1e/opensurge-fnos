@@ -10,21 +10,19 @@
 
 ## 一、准备镜像
 
-镜像同时提供 `linux/amd64` 和 `linux/arm64`，`docker pull` 会自动选对应架构：
+目标镜像为 `ghcr.io/tit1e/opensurge-fnos:v0.3.6`。如果尚未发布，请在项目根目录按 NAS 架构构建，再将镜像传入 NAS 并 `docker load`。在 NAS 上直接构建时无需传输。
 
-```
-ghcr.io/funchs/opensurge-fnos:v0.1.1             # 推荐：固定版本，多架构
-ghcr.io/funchs/opensurge-fnos:latest             # 跟着主线走
-ghcr.io/funchs/opensurge-fnos:v0.1.0             # 仅 amd64（多架构支持之前的版本）
+```sh
+# ARM 设备改用 linux/arm64
+docker build --platform linux/amd64 -t ghcr.io/tit1e/opensurge-fnos:v0.3.6 .
+docker save ghcr.io/tit1e/opensurge-fnos:v0.3.6 -o opensurge-image.tar
 ```
 
 - **amd64** —— 飞牛主流的 N100 / N305 等 x86 机型
 - **arm64** —— 飞牛 ARM 版（瑞芯微 / 全志 / 鲲鹏等），以及**在 Apple Silicon 虚拟机里
   跑 fnOS ARM 做验证**的场景（见文末「先在虚拟机里验证」）
 
-生产环境用 `v0.1.1` 这样的固定版本，别用 `latest`——它会随下次推送变化。
-
-package 已设为 **public**，NAS 上直接 `docker compose pull` 即可，**不需要登录**。
+生产环境用 `v0.3.6` 这样的固定版本，别用 `latest`——它会随下次推送变化。
 
 镜像里不含任何私密信息：只打包了一份占位示例配置（`/usr/share/opensurge/`），
 真实配置和 `control-token` 都在运行时挂载的卷里。
@@ -34,10 +32,10 @@ package 已设为 **public**，NAS 上直接 `docker compose pull` 即可，**�
 ```bash
 # 开发机上，token 需要 write:packages；用 gh CLI 最省事：
 gh auth refresh -h github.com -s write:packages
-gh auth token | docker login ghcr.io -u funchs --password-stdin
+gh auth token | docker login ghcr.io -u Tit1e --password-stdin
 
 make docker-push                            # 单架构（构建机的架构）
-make docker-push-multiarch VERSION=v0.1.1   # 双架构 + 合并 manifest，并把 latest 指过去
+make docker-push-multiarch VERSION=v0.3.6   # 双架构 + 合并 manifest，并把 latest 指过去
 ```
 
 > **为什么多架构不用 `docker buildx --platform a,b` 一步到位**：buildx 的容器化
@@ -84,8 +82,13 @@ cd /vol1/docker/opensurge
 http://<NAS-IP>:61767/enter
 ```
 
-在 **BaseURL / 局域网模式**下，`/enter` 会校验 Host 后签发 `opensurge_session`
-cookie 并跳到控制台。直接打开 `/` 时，前端若收到 401 会自动再跳一次 `/enter`。
+`/enter` 仅跳转到控制台，直接打开根地址也能登录。首次部署或从旧版升级时，使用 NAS 管理员权限读取 `state/store/initial-password`（权限 `0600`）。也可在 NAS 终端执行：
+
+```sh
+docker exec opensurge cat /var/lib/opensurge/store/initial-password
+```
+
+登录后在快捷设置中更改管理密码（12–128 个字符）。修改成功会撤销所有浏览器会话并移除初始密码文件。忘记密码时，先停止应用或容器，在数据卷 `state/store` 内将 `lan-access.json` 移到受保护的备份位置，再启动应用生成新的初始密码。保留其他配置和状态文件。使用反向代理时保留原始 Host（含非默认端口），由代理设置 `X-Forwarded-Proto`。仅在可信内网使用 HTTP。
 
 compose 需监听 `0.0.0.0`，且配置中 `gateway.lan_ip`（或环境变量
 `OPENSURGE_BASE_URL`）与浏览器地址一致，否则 Host 校验失败。
@@ -98,7 +101,7 @@ compose 需监听 `0.0.0.0`，且配置中 `gateway.lan_ip`（或环境变量
 
 ### 安全边界
 
-- **局域网可信**：`/enter` 允许访问该 Host 的设备进入控制台；**不要端口转发到公网**。
+- **局域网可信**：所有浏览器入口均需认证；**不要端口转发到公网**。
 - `control-token` 在 `state/store/control-token`（0600），用于运维 bootstrap API。
 - 更严：只绑 `127.0.0.1` + SSH 隧道。
 - **桌面入口**：`ui/config` 使用 `type: url`（浏览器打开，不做飞牛内嵌面板）。
@@ -131,7 +134,7 @@ entrypoint 给 `opensurge-control` 加上 `--autostart-gateway`（可用
 ## 排查
 
 **打开 GUI 提示安全连接过期** —— 用 `/enter`；核对 `lan_ip`；`docker pull` 最新
-`v0.1.1` 后重建容器。详见 [FPK-USER-GUIDE.md §9.1](./FPK-USER-GUIDE.md)。
+`v0.3.6` 后重建容器。详见 [FPK-USER-GUIDE.md §9.1](./FPK-USER-GUIDE.md)。
 
 **`ip_forward` 写入失败** —— compose 里少了 `cap_add: SYS_ADMIN`，或者 fnOS 的 Docker
 版本不允许 remount。容器日志会直接打出提示。

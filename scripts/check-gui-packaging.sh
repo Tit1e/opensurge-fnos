@@ -4,7 +4,6 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PREINSTALL="$ROOT/packaging/pkg-scripts/preinstall"
 POSTINSTALL="$ROOT/packaging/pkg-scripts/postinstall"
-RECOVERY_STATE="$ROOT/packaging/pkg-scripts/recovery-state.sh"
 INSTALLED_PROCESSES="$ROOT/packaging/pkg-scripts/installed-processes.sh"
 RELEASE_DEPS="$ROOT/scripts/prepare-gui-release-deps.sh"
 MIHOMO_BUILD="$ROOT/scripts/build-opensurge-mihomo.sh"
@@ -15,36 +14,24 @@ APP_ICON_SOURCE="$ROOT/apps/desktop/Resources/OpenSurgeAppIcon.png"
 MENU_BAR_ICON_SOURCE="$ROOT/apps/desktop/Resources/OpenSurgeMenuBarIcon.png"
 WEB_ICON_SOURCE="$ROOT/web/public/opensurge-icon.png"
 WEB_INDEX="$ROOT/web/index.html"
-WEB_APP="$ROOT/web/src/App.tsx"
+WEB_SHELL="$ROOT/web/src/components/AppShell.tsx"
 UNINSTALLER="$ROOT/scripts/uninstall-gui.sh"
 
-bash -n "$PREINSTALL" "$POSTINSTALL" "$RECOVERY_STATE" "$INSTALLED_PROCESSES" "$ROOT/scripts/uninstall-gui.sh" \
-  "$ROOT/scripts/build-gui-installer.sh" "$ROOT/scripts/build-desktop-app.sh" "$ROOT/scripts/verify-desktop-app.sh" "$RELEASE_DEPS" "$MIHOMO_BUILD" "$RELEASE_VERIFY"
+for script in "$ROOT/packaging/pkg-scripts/repair-window.sh" "$ROOT/scripts/build-installation-repair.sh" \
+  "$ROOT/apps/repair/services.sh" "$ROOT/scripts/repair-helper.sh" "$PREINSTALL" "$POSTINSTALL" "$INSTALLED_PROCESSES" "$ROOT/packaging/pkg-scripts/installer-services.sh" "$ROOT/scripts/uninstall-gui.sh" \
+  "$ROOT/scripts/build-gui-installer.sh" "$ROOT/scripts/build-desktop-app.sh" "$ROOT/scripts/verify-desktop-app.sh" "$RELEASE_DEPS" "$MIHOMO_BUILD" "$RELEASE_VERIFY"; do
+  /bin/bash -n "$script"
+done
 [[ -x "$PREINSTALL" ]] || { echo "preinstall must be executable" >&2; exit 1; }
 [[ -x "$RELEASE_DEPS" && -x "$MIHOMO_BUILD" && -x "$RELEASE_VERIFY" ]] || {
   echo "release preparation, patched mihomo build, and verification scripts must be executable" >&2
   exit 1
 }
 
-# shellcheck source=packaging/pkg-scripts/recovery-state.sh
-source "$RECOVERY_STATE"
-for stage in idle complete complete_static; do
-  opensurge_recovery_stage_is_terminal "$stage" || {
-    echo "terminal recovery stage must allow upgrade: $stage" >&2
-    exit 1
-  }
-done
-for stage in "" prepared mac_static router_dhcp_disabled_confirmed gateway_active client_validated client_validation_skipped gateway_stopped_waiting_router_dhcp router_dhcp_restored unknown; do
-  if opensurge_recovery_stage_is_terminal "$stage"; then
-    echo "incomplete recovery stage must block upgrade: ${stage:-<empty>}" >&2
-    exit 1
-  fi
-done
-
-grep -Fq 'source "$SCRIPT_DIR/recovery-state.sh"' "$PREINSTALL" || {
-  echo "preinstall must use the shared recovery terminal-state guard" >&2
+if grep -Eq 'recovery-state|RECOVERY_STAGE|recovery\.json|ROOT/bin/omg' "$PREINSTALL"; then
+  echo "preinstall must not depend on the old CLI or user recovery journal" >&2
   exit 1
-}
+fi
 grep -Fq 'source "$SCRIPT_DIR/installed-processes.sh"' "$PREINSTALL" || {
   echo "preinstall must scope GUI process handling to installed executables" >&2
   exit 1
@@ -105,9 +92,9 @@ line_of() {
   awk -v pattern="$pattern" 'index($0, pattern) { print NR; exit }' "$file"
 }
 
-recovery_line="$(line_of 'RECOVERY_STAGE=' "$PREINSTALL")"
+recovery_line="$(line_of '"$RECOVERY_CLI" upgrade-check' "$PREINSTALL")"
 gui_stop_line="$(line_of 'opensurge_stop_installed_gui_processes "$UID_VALUE" "$USER_HOME"' "$PREINSTALL")"
-stop_line="$(line_of '"$RECOVERY_CLI" stop' "$PREINSTALL")"
+stop_line="$(line_of '"$RECOVERY_CLI" upgrade-stop' "$PREINSTALL")"
 helper_line="$(line_of 'bootout system/com.opensurge.helper' "$PREINSTALL")"
 sleep_release_line="$(line_of 'sleep-prevention-owned' "$PREINSTALL")"
 
@@ -256,7 +243,7 @@ grep -Fq 'if [[ ! -f "$ROOT/config.yaml" ]]' "$POSTINSTALL" || {
   echo "postinstall must preserve an existing config during upgrade" >&2
   exit 1
 }
-grep -Fq 'install -m 0755 "$ROOT/bin/omg" "$PKG_SCRIPTS/omg-recovery"' "$ROOT/scripts/build-gui-installer.sh" || {
+grep -Fq 'install -m 0755 "$STAGING/omg" "$PKG_SCRIPTS/omg-recovery"' "$ROOT/scripts/build-gui-installer.sh" || {
   echo "GUI package must stage its current omg as the preinstall recovery CLI" >&2
   exit 1
 }
@@ -285,7 +272,7 @@ grep -Fq 'rel="icon" type="image/png" href="/opensurge-icon.png"' "$WEB_INDEX" |
   echo "Web GUI must expose the OpenSurge browser icon" >&2
   exit 1
 }
-grep -Fq 'className="brand-mark" src="/opensurge-icon.png"' "$WEB_APP" || {
+grep -Fq 'className="brand-mark" src="/opensurge-icon.png"' "$WEB_SHELL" || {
   echo "Web GUI sidebar must use the OpenSurge app icon" >&2
   exit 1
 }
@@ -305,12 +292,32 @@ grep -Fq 'MIHOMO_SOURCE_ARCHIVE="mihomo-${MIHOMO_VERSION}-source.tar.gz"' "$RELE
   echo "release dependencies must build patched mihomo from the pinned source archive" >&2
   exit 1
 }
-grep -Fq -- '-tags with_gvisor' "$MIHOMO_BUILD" && grep -Fq '0001-opensurge-packet-listener.patch' "$MIHOMO_BUILD" && grep -Fq 'SOURCE_SHA256=971dd453' "$MIHOMO_BUILD" && grep -Fq 'SOURCE_URL=https://github.com/MetaCubeX/mihomo/archive/' "$MIHOMO_BUILD" && grep -Fq 'source_archive_valid' "$MIHOMO_BUILD" || {
-  echo "OpenSurge mihomo build must download and verify pinned source before applying the gVisor packet-listener patch" >&2
+source_sha256=$(sed -n 's/^SOURCE_SHA256=//p' "$MIHOMO_BUILD")
+source_url=$(sed -n 's/^SOURCE_URL=//p' "$MIHOMO_BUILD")
+[[ "$source_sha256" =~ ^[a-f0-9]{64}$ && "$source_url" =~ ^https://github\.com/MetaCubeX/mihomo/archive/[a-f0-9]{40}\.tar\.gz$ ]] &&
+  grep -Fxq "MIHOMO_SOURCE_SHA256=$source_sha256" "$RELEASE_DEPS" &&
+  grep -Fxq "MIHOMO_SOURCE_URL=\"$source_url\"" "$RELEASE_DEPS" || {
+  echo "release preparation and mihomo build must pin the same commit archive and SHA-256" >&2
+  exit 1
+}
+grep -Fq -- '-tags with_gvisor' "$MIHOMO_BUILD" &&
+  grep -Fq '0001-opensurge-packet-listener.patch' "$MIHOMO_BUILD" &&
+  grep -Fq '0002-sing-tun-validate-packet-input.patch' "$MIHOMO_BUILD" &&
+  grep -Fq '0003-group-member-providers.patch' "$MIHOMO_BUILD" &&
+  grep -Fq 'source_archive_valid' "$MIHOMO_BUILD" || {
+  echo "OpenSurge mihomo build must verify pinned source and apply the packet listener, sing-tun input validation and group member provider patches" >&2
   exit 1
 }
 grep -Fq 'actions/attest@v4' "$RELEASE_WORKFLOW" || {
   echo "unsigned release workflow must attest the package provenance" >&2
+  exit 1
+}
+grep -Fq 'OPENSURGE_MIHOMO_OUTPUT="$MIHOMO" OPENSURGE_MIHOMO_ARCH="$APP_ARCH"' "$ROOT/scripts/build-gui-installer.sh" &&
+  grep -Fq '"$ROOT/scripts/build-opensurge-mihomo.sh"' "$ROOT/scripts/build-gui-installer.sh" &&
+  grep -Fq 'OMG_PREPARED_MIHOMO_BINARY="$MIHOMO"' "$ROOT/scripts/build-gui-installer.sh" &&
+  grep -Fq 'Test(MacTUNIPv6Config|PreparedProviderIdentity)RealCore' "$ROOT/scripts/build-gui-installer.sh" &&
+  grep -Fq 'TestOpenSurgeIPv6WithoutNativeUplink' "$MIHOMO_BUILD" || {
+  echo "GUI package must check IPv6 uplink handling and provider identity on the packaged core" >&2
   exit 1
 }
 grep -Fq 'actions/upload-artifact@v7' "$RELEASE_WORKFLOW" || {
@@ -369,5 +376,7 @@ grep -Fq 'verify-unsigned-gui-installer.sh' "$RELEASE_WORKFLOW" || {
   exit 1
 }
 
+"$ROOT/tests/packaging/check-repair.sh"
 python3 "$ROOT/tests/packaging/test_installer.py"
+python3 "$ROOT/tests/packaging/test_mihomo_cache.py"
 echo "GUI packaging checks passed"

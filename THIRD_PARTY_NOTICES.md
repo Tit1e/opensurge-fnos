@@ -7,18 +7,22 @@ places this notice and the referenced license texts under
 
 ## mihomo
 
-- Upstream base version: `1.19.30`
-- Distributed OpenSurge build version: `1.19.30-opensurge.1`
+- Upstream base version: `1.19.35`
+- Distributed OpenSurge build version: `1.19.35-opensurge.2`
 - License: `GPL-3.0-only`
 - Distributed form: architecture-specific binaries compiled from the pinned
-  upstream source with the OpenSurge packet-listener patch stored under
-  `patches/mihomo`. The listener reuses mihomo's existing gVisor/sing-tun data
-  plane for the OpenSurge downstream IPv6 packet broker.
+  upstream source with the patches stored under `patches/mihomo`. The
+  OpenSurge packet listener uses the gVisor/sing-tun data plane for the
+  downstream IPv6 packet broker. The controller also reports each filtered
+  group member’s provider alongside its name. The build applies protocol input validation
+  to [MetaCubeX/sing-tun v0.4.30](https://github.com/MetaCubeX/sing-tun/tree/v0.4.30)
+  based on [SagerNet's upstream fix](https://github.com/SagerNet/sing-tun/commit/0bdadeb4c934e423ed5ca5b4b7bbd0e1bdb1049f).
+- sing-tun copyright © 2022 nekohasekai, [GPL-3.0-or-later](https://github.com/MetaCubeX/sing-tun/blob/v0.4.30/LICENSE).
 - Source archive SHA-256:
-  `971dd4533e4e2c3dad7473e8115200da8c0d7471b4b61da54da896345c5b3850`
+  `d30a404516000f336457e2e06af3b810b9296795e8ec5ff108da38fbb18b5715`
 - Upstream: <https://github.com/MetaCubeX/mihomo>
 - Corresponding source:
-  <https://github.com/MetaCubeX/mihomo/tree/ac017cdd246ce8bd547653d927e7bf77d7ee73d5>
+  <https://github.com/MetaCubeX/mihomo/tree/af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0>
 - License text: [`LICENSE`](LICENSE)
 
 ## dnsmasq

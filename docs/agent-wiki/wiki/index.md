@@ -15,20 +15,21 @@
 | 来源、草稿与引擎配置 | [配置合成](concepts/mihomo-profile-overlay.md) | [profile overlay 与准备态](../sources/decisions/mihomo-profile-overlay.md) |
 | 设备、匹配与出口 | [设备策略](concepts/device-policy-overlays.md) | [身份与编译](../sources/decisions/device-policy-overlays.md) |
 | 本机与下游作用域 | [本机流量](concepts/local-mac-routing-modes.md) | [本机模式契约](../sources/decisions/local-mac-routing-modes.md) |
-| 系统 DNS、网关解析与 fake IP | [DNS 协同](concepts/local-system-dns-coordination.md) | [DNS 所有权与路由](../sources/decisions/local-system-dns-coordination.md) / [引擎 DNS 配置](../sources/decisions/mihomo-profile-overlay.md#Imported-DNS-policy) |
+| DNS 接入、服务引用与准备态 | [DNS 运行路径](concepts/local-system-dns-coordination.md) | [DNS 所有权与路由](../sources/decisions/local-system-dns-coordination.md) / [自身引用与端点绑定](../sources/decisions/mihomo-profile-overlay.md#dns-reference-composition-and-binding) |
 | 应用系统代理接入 | [系统代理协同](concepts/local-system-proxy-coordination.md) | [兼容层与恢复](../sources/decisions/local-system-proxy-coordination.md) |
 | Tailnet 与公网出口 | [Tailscale 出站](concepts/tailscale-outbound.md) | [身份、授权与 Exit Node](../sources/decisions/tailscale-outbound.md) |
 | 临时合盖运行 | — | [Helper lease 与睡眠所有权](../sources/decisions/lid-closed-sleep-prevention.md) |
 
 ## 开发、验证与证据
 
-- 项目定位与实现入口：[项目简报](../sources/project-brief.md)。
+- 当前架构与实现入口：[架构简报](../sources/project-brief.md)。
 - 本地调试、构建和资源更新：[开发说明](../sources/development.md)。
 - PKG 构建、版本、签名和产物：[构建与发布](../sources/releasing.md)。
 - 理解证明范围：[验证概念](concepts/validation-gates.md)；选择具体检查：[test-gates](../sources/validation/test-gates.md)。
 - Lab 环境或清理故障：[lab-gates](../sources/validation/lab-gates.md)。
 - 原生交互与安装检查：[desktop smoke](../sources/validation/desktop-smoke.md)；物理客户端与恢复：[物理网络](../sources/validation/physical-network.md)。
 - 判断支持、通过或阻塞：[证据入口](../sources/validation/evidence-map.md)，再读对应日期记录。
+- Wiki 阅读、维护与归档：[阅读与维护](../README.md#阅读与维护)。
 
 历史仅在验收判断、回归或版本追溯时沿证据入口定向读取；默认检索遵守 `.ignore`，不展开归档清单。
 

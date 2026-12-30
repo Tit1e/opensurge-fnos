@@ -4,8 +4,9 @@ This page owns native windows, authentication, observation, capabilities and ser
 
 OpenSurge v0.3 ships a Wails v3 host in `apps/desktop/`. Its Go module is
 independent of the root module so native UI dependencies do not enter backend CI.
-Production GUI targets and the PKG ship the Wails host. Swift sources
-remain for historical maintenance; their explicit build writes to `bin/legacy/`.
+Production GUI targets and the PKG ship the Wails host. The legacy Swift menu
+bar build writes to `bin/legacy/`. The small SwiftUI utility in `apps/repair/`
+runs independently of the host and both services for [installation repair](../distribution.md#安装诊断与修复).
 This does not establish PackageKit or macOS 13/Intel runtime acceptance.
 
 ## Ownership
@@ -36,6 +37,18 @@ before forwarding. Session/bootstrap endpoints, foreign origins and redirects ar
 Desktop bindings remain limited to explicit capabilities: never expose general shell
 execution or bind gateway managers into the GUI process.
 
+For local profile imports the desktop renderer checks the 10 MiB limit before
+reading the disk file into a Blob. Keep the Fetch serializer alive until the
+multipart body has been read, then obtain and validate its matching boundary.
+Short reads or missing headers fail before POST. Browser uploads use FormData
+directly. Control Service bounds the entire request to 10 MiB plus 64 KiB for
+multipart headers and fields, and separately checks the file limit.
+
+Custom DNS exports use the authenticated `save-dns-file` capability. It accepts
+only the two fixed suggested YAML filenames and at most 2 MiB of text; a native
+Save dialog chooses the actual destination. Import/normalization remains in the
+shared Control API. The renderer cannot supply a filesystem destination path.
+
 The preview's native client accepts only explicit-port HTTP loopback discovery,
 dials IPv4 loopback directly, and refuses redirects. It validates the returned
 bootstrap URL against the discovered service origin before exchanging it. Discovery
@@ -52,6 +65,15 @@ throttling. Reconnect must recover authentication and state without replaying an
 unacknowledged privileged mutation.
 
 Credentials are read from the current user Control Store `control-token` file (mode `0600`), without a Keychain fallback. Bootstrap `expires_at` accepts RFC3339 with or without fractional seconds; bootstrap URLs and credentials must never enter errors or durable logs.
+
+App Settings also owns the local LAN-management controls: select an interface/address,
+set or reset the management password, enable/disable access, and share a URL-only QR
+code. The native relay calls the existing Control Service; the desktop host does not
+open the LAN listener or own its sessions. Only actual listening state displays a URL.
+Closing or quitting the desktop leaves this independent service setting in effect.
+Remote browsers use a separate HTTP password session and never receive native
+capabilities, local bootstrap grants, or Finder/export actions. The exact binding,
+password, revocation and network-change rules live in [Control API](../control-api.md#可选局域网管理).
 
 ## Main window and presentation
 
@@ -216,6 +238,16 @@ main frame; an injected ResizeObserver follows intrinsic content height, so the
 native window's lower edge follows the disclosure while its top stays anchored.
 The height is capped to the current display's visible area; only an unusually short
 display or long warning needs internal scrolling, without a visible scrollbar.
+
+More actions uses a separate, reusable native child window, anchored below the
+header trigger. It reuses the React actions and native capability routes, including
+their status checks and confirmations. Its own intrinsic height follows utility
+feedback without resizing the overview. Only screen bounds constrain the menu;
+if its contents exceed the display, utilities scroll while both exit buttons remain
+visible. Focus may move between the two windows without hiding the overview.
+Escape in the menu returns focus to its trigger; an overview click closes only the
+menu, while focus/clicks outside the pair or hiding the overview dismiss both.
+Neither tray window participates in Dock visibility.
 Reduced Motion disables the transition, following Apple's
 [motion guidance](https://developer.apple.com/design/human-interface-guidelines/motion).
 

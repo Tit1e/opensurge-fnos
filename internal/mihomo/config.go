@@ -2,7 +2,10 @@ package mihomo
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -29,6 +32,22 @@ secret: {{ .Secret }}
 profile:
   store-selected: true
   store-fake-ip: {{ .StoreFakeIP }}
+
+sniffer:
+  enable: {{ .SnifferEnabled }}
+{{- if .SnifferEnabled }}
+  force-dns-mapping: true
+  parse-pure-ip: true
+  override-destination: false
+  sniff:
+    HTTP:
+      ports: [80, 8080-8880]
+      override-destination: false
+    TLS:
+      ports: [443, 8443]
+    QUIC:
+      ports: [443]
+{{- end }}
 
 # Use MetaCubeX's documented CDN endpoints instead of the GitHub release URLs
 # baked into mihomo. Imported profiles can contain GEOIP/GEOSITE/GEOASN rules,
@@ -61,8 +80,12 @@ tun:
 {{- if .TUNAutoRedirect }}
   auto-redirect: true
 {{- end }}
+{{- if .MacTUNIPv6Enabled }}
   inet6-address:
     - {{ .TUNIPv6Address }}
+{{- else }}
+  inet6-address: []
+{{- end }}
   dns-hijack:
     - any:53
     - tcp://any:53
@@ -104,10 +127,39 @@ func RenderConfig(cfg config.Config) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// Exercise the DNS service over both transports even for profiles
+	// without self references. Keep non-DNS sections byte-for-byte intact.
+	dns, err := decodeSingleYAMLMapping([]byte(data.DNSResolverFields))
+	if err != nil {
+		return "", err
+	}
+	digest := sha256.Sum256([]byte(data.DNSResolverFields))
+	probeName := "opensurge-ready-" + hex.EncodeToString(digest[:16]) + ".invalid"
+	if err := addDNSReadinessProbe(dns, probeName); err != nil {
+		return "", err
+	}
+	fields, err := encodeYAMLNode(dns)
+	if err != nil {
+		return "", err
+	}
+	data.DNSResolverFields = indentYAMLBlock(fields, "  ")
 	var out bytes.Buffer
 	if err := tmpl.Execute(&out, data); err != nil {
 		return "", err
 	}
+	root := mappingNode()
+	setPreparedField(root, dnsProbeKey, probeName)
+	if len(data.DNSReferences) > 0 {
+		setPreparedField(root, dnsBindingsKey, data.DNSReferences)
+	}
+	if len(data.SystemDNSAdaptations) > 0 {
+		setPreparedField(root, systemDNSAdaptationsKey, data.SystemDNSAdaptations)
+	}
+	metadata, err := encodeYAMLNode(root)
+	if err != nil {
+		return "", err
+	}
+	out.WriteString("\n" + metadata)
 	return out.String(), nil
 }
 
@@ -123,6 +175,7 @@ type templateData struct {
 	TUNRouteAddresses      string
 	TUNCustomRoutes        bool
 	IPv6Enabled            bool
+	MacTUNIPv6Enabled      bool
 	TUNIPv6Enabled         bool
 	TUNIPv6Address         string
 	UpstreamInterface      string
@@ -135,6 +188,8 @@ type templateData struct {
 	IPv6PacketMTU          int
 	IPv6DeviceUsers        string
 	DNSResolverFields      string
+	DNSReferences          []DNSReference
+	SystemDNSAdaptations   []SystemDNSAdaptation
 	PolicySections         string
 }
 
@@ -151,20 +206,44 @@ func newTemplateData(cfg config.Config) (templateData, error) {
 	var imported *importedProfile
 	dnsResolverFields := defaultDNSResolverFieldsYAML
 	if cfg.Mihomo.ProfileMode == config.MihomoProfileModeImported {
+		if cfg.Mihomo.ProfileCustomDNSDigest != "" {
+			data, err := os.ReadFile(cfg.Mihomo.Profile)
+			if err != nil {
+				return templateData{}, err
+			}
+			if err := ValidateCustomDNSCandidate(cfg, data); err != nil {
+				return templateData{}, err
+			}
+		}
 		loaded, err := loadImportedProfile(cfg.Mihomo.Profile)
 		if err != nil {
 			return templateData{}, err
 		}
 		imported = &loaded
 		dnsResolverFields = loaded.dnsResolverFields
+		if cfg.Mihomo.ProfileOverlayDigest != "" && !loaded.dnsSourceStored {
+			targets, _ := decodeSingleYAMLMapping([]byte(dnsResolverFields))
+			refs, _ := dnsTargets(targets)
+			for _, ref := range refs {
+				address := parseDNSAddress(ref.node.Value)
+				if address.ip.IsLoopback() || strings.EqualFold(address.host, "localhost") {
+					return templateData{}, fmt.Errorf("%s: original DNS listener metadata is unavailable in this legacy composed profile; reselect its saved raw source to rebuild DNS references", ref.field)
+				}
+			}
+		}
 	}
 	if err := resolveDevicePolicy(&cfg, imported); err != nil {
 		return templateData{}, err
 	}
-	dnsResolverFields, err = coordinateDNSResolvers(cfg, dnsResolverFields)
+	var dnsSource *dnsSourceMetadata
+	if imported != nil {
+		dnsSource = imported.dnsSource
+	}
+	dnsResolverFields, dnsReferences, systemDNSAdaptations, err := resolveProfileDNS(cfg, dnsResolverFields, dnsSource)
 	if err != nil {
 		return templateData{}, err
 	}
+
 	policySections, err := renderPolicySections(cfg, imported)
 	if err != nil {
 		return templateData{}, err
@@ -187,6 +266,7 @@ func newTemplateData(cfg config.Config) (templateData, error) {
 		TUNRouteAddresses:      tunRouteAddresses,
 		TUNCustomRoutes:        tunRouteAddresses != "",
 		IPv6Enabled:            cfg.DNS.IPv6 || transparent.TUNEnabled(),
+		MacTUNIPv6Enabled:      transparent.MacTUNIPv6Enabled(),
 		TUNIPv6Enabled:         transparent.TUNIPv6 != config.TUNIPv6Off,
 		TUNIPv6Address:         config.MihomoTUNIPv6,
 		UpstreamInterface:      cfg.Gateway.UpstreamInterface,
@@ -199,6 +279,8 @@ func newTemplateData(cfg config.Config) (templateData, error) {
 		IPv6PacketMTU:          transparent.IPv6PacketMTU,
 		IPv6DeviceUsers:        renderIPv6DeviceUsers(cfg),
 		DNSResolverFields:      indentYAMLBlock(dnsResolverFields, "  "),
+		DNSReferences:          dnsReferences,
+		SystemDNSAdaptations:   systemDNSAdaptations,
 		PolicySections:         policySections,
 	}, nil
 }

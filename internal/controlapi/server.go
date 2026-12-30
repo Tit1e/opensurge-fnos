@@ -1,7 +1,7 @@
 package controlapi
 
 import (
-	"bytes"
+	"bufio"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -14,6 +14,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -44,7 +45,9 @@ type Options struct {
 	NetworkRunner     NetworkRunner
 	ConfigRunner      ConfigurationRunner
 	SleepRunner       SleepPreventionRunner
+	LANShortcutRunner LANShortcutRunner
 	PolicyRunner      PolicyWorkspaceRunner
+	DNSPreviewRunner  CustomDNSPreviewRunner
 	DiscoverNetwork   func(context.Context, string, string) (macosnetwork.Snapshot, error)
 	DiscoverDefault   func(context.Context) (macosnetwork.Snapshot, error)
 	ListInterfaces    func(context.Context) ([]macosnetwork.InterfaceOption, error)
@@ -63,6 +66,7 @@ type Options struct {
 }
 
 type Server struct {
+	checkListeners        func(context.Context, config.Config) error
 	configPath            string
 	addr                  string
 	store                 *Store
@@ -86,17 +90,21 @@ type Server struct {
 	fetchProxyHealth      func(context.Context, config.Config) (mihomo.ProxyHealthSnapshot, error)
 	fetchLocalRouting     func(context.Context, config.Config) (mihomo.LocalRoutingSnapshot, error)
 	setLocalRouting       func(context.Context, config.Config, string, string) (mihomo.LocalRoutingSnapshot, error)
-	measureProxyDelay     func(context.Context, config.Config, string, string, time.Duration) mihomo.ProxyDelayResult
+	measureProxyDelay     func(context.Context, config.Config, mihomo.ProxyHealth, string, time.Duration) mihomo.ProxyDelayResult
 	probeConnectivity     func(context.Context, config.Config, ConnectivityTarget) ConnectivityResult
 	trafficSampler        *trafficRateSampler
 	connectionObservation connectionObservationCache
+	neighborHistory       deviceNeighborHistory
 	gatewayStatus         func(context.Context, config.Config) (gateway.Status, error)
 	gatewayActivity       gatewayActivity
 	doctor                *doctorController
 	mihomoRecovery        *mihomoRecoveryController
 	sleepPrevention       *sleepPreventionController
 	policyWorkspaceRunner PolicyWorkspaceRunner
+	dnsPreviewRunner      CustomDNSPreviewRunner
+	dnsPreviewConfig      dnsPreviewConfig
 	policyWorkspaceLease  policyWorkspaceLease
+	lan                   *lanAccessController
 	token                 string
 	baseURL               string
 	allowedHosts          map[string]struct{}
@@ -104,6 +112,7 @@ type Server struct {
 
 	mu          sync.Mutex
 	lifecycleMu sync.Mutex
+	sourcesMu   sync.Mutex
 	sessions    map[string]time.Time
 	bootstraps  map[string]bootstrapGrant
 }
@@ -201,6 +210,13 @@ func New(options Options) (*Server, error) {
 			options.PolicyRunner = HelperClient{SocketPath: "/var/run/opensurge/helper.sock"}
 		}
 	}
+	if options.DNSPreviewRunner == nil {
+		if runner, ok := options.Runner.(CustomDNSPreviewRunner); ok {
+			options.DNSPreviewRunner = runner
+		} else {
+			options.DNSPreviewRunner = HelperClient{SocketPath: "/var/run/opensurge/helper.sock"}
+		}
+	}
 	if options.DiscoverNetwork == nil {
 		options.DiscoverNetwork = macosnetwork.Discover
 	}
@@ -240,7 +256,8 @@ func New(options Options) (*Server, error) {
 	if options.RevealInFinder == nil {
 		options.RevealInFinder = revealPathInFinder
 	}
-	return &Server{
+	server := &Server{
+		checkListeners:        mihomo.CheckGatewayListeners,
 		configPath:            configPath,
 		addr:                  options.Addr,
 		store:                 store,
@@ -248,6 +265,8 @@ func New(options Options) (*Server, error) {
 		networkRunner:         options.NetworkRunner,
 		configRunner:          options.ConfigRunner,
 		policyWorkspaceRunner: options.PolicyRunner,
+		dnsPreviewRunner:      options.DNSPreviewRunner,
+		dnsPreviewConfig:      gateway.WithDNSPreview,
 		discoverNetwork:       options.DiscoverNetwork,
 		discoverDefault:       options.DiscoverDefault,
 		listInterfaces:        options.ListInterfaces,
@@ -265,14 +284,14 @@ func New(options Options) (*Server, error) {
 		fetchProxyHealth:      mihomo.FetchProxyHealth,
 		fetchLocalRouting:     mihomo.FetchLocalRouting,
 		setLocalRouting:       mihomo.SetLocalRouting,
-		measureProxyDelay:     mihomo.MeasureProxyDelay,
+		measureProxyDelay:     mihomo.MeasureProxyHealthDelay,
 		probeConnectivity:     probeConnectivityTarget,
 		trafficSampler:        newTrafficRateSampler(),
 		gatewayStatus: func(ctx context.Context, cfg config.Config) (gateway.Status, error) {
 			return gateway.New(cfg).Status(ctx)
 		},
 		doctor:           newDoctorController(doctor.Run),
-		mihomoRecovery:   newMihomoRecoveryController(),
+		mihomoRecovery:   newMihomoRecoveryController(store),
 		sleepPrevention:  newSleepPreventionController(options.SleepRunner, configPath),
 		token:            token,
 		baseURL:          baseURL,
@@ -280,7 +299,24 @@ func New(options Options) (*Server, error) {
 		autostartGateway: options.AutostartGateway,
 		sessions:         map[string]time.Time{},
 		bootstraps:       map[string]bootstrapGrant{},
-	}, nil
+	}
+	server.lan = newLANAccessController(server)
+	if server.lanMode() {
+		if err := server.lan.prepareNAS(); err != nil {
+			return nil, err
+		}
+	}
+	if options.LANShortcutRunner != nil {
+		server.lan.shortcutRunner = options.LANShortcutRunner
+	} else if runner, ok := options.Runner.(LANShortcutRunner); ok {
+		server.lan.shortcutRunner = runner
+	} else {
+		server.lan.shortcutRunner = HelperClient{SocketPath: "/var/run/opensurge/helper.sock"}
+	}
+	if err := server.resumeStoppedTakeover(context.Background()); err != nil {
+		fmt.Fprintf(os.Stderr, "OpenSurge: cannot update interrupted DHCP recovery: %v\n", err)
+	}
+	return server, nil
 }
 
 func (s *Server) BootstrapURL() string {
@@ -297,81 +333,117 @@ func (s *Server) bootstrapURLFor(path string) string {
 }
 
 func (s *Server) Handler() http.Handler {
+	if s.lanMode() {
+		return s.securityHeaders(s.nasHandler())
+	}
+	return s.securityHeaders(s.routes(s.auth, true))
+}
+
+func (s *Server) routes(auth func(http.Handler) http.Handler, local bool) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /bootstrap", s.exchangeBootstrap)
-	mux.HandleFunc("GET /enter", s.handleEnter)
-	mux.HandleFunc("POST /api/v1/session/bootstrap", s.handleSessionBootstrap)
-	mux.Handle("GET /api/v1/overview", s.auth(http.HandlerFunc(s.handleOverview)))
-	mux.Handle("GET /api/v1/config", s.auth(http.HandlerFunc(s.handleControlConfig)))
-	mux.Handle("PUT /api/v1/config", s.auth(http.HandlerFunc(s.handleControlConfig)))
-	mux.Handle("GET /api/v1/menubar", s.auth(http.HandlerFunc(s.handleMenuBar)))
-	mux.Handle("GET /api/v1/ui-preferences", s.auth(http.HandlerFunc(s.handleUIPreferences)))
-	mux.Handle("PUT /api/v1/ui-preferences", s.auth(http.HandlerFunc(s.handleUIPreferences)))
-	mux.Handle("GET /api/v1/sleep-prevention", s.auth(http.HandlerFunc(s.handleSleepPrevention)))
-	mux.Handle("PUT /api/v1/sleep-prevention", s.auth(http.HandlerFunc(s.handleSleepPrevention)))
-	mux.Handle("GET /api/v1/gateway/plan", s.auth(http.HandlerFunc(s.handleGatewayPlan)))
-	mux.Handle("POST /api/v1/gateway/plan", s.auth(http.HandlerFunc(s.handleGatewayPlan)))
-	mux.Handle("POST /api/v1/gateway/start", s.auth(http.HandlerFunc(s.handleGatewayAction)))
-	mux.Handle("POST /api/v1/gateway/stop", s.auth(http.HandlerFunc(s.handleGatewayAction)))
-	mux.Handle("POST /api/v1/gateway/reload", s.auth(http.HandlerFunc(s.handleGatewayAction)))
-	mux.Handle("POST /api/v1/gateway/restart-mihomo", s.auth(http.HandlerFunc(s.handleGatewayAction)))
-	mux.Handle("GET /api/v1/recovery", s.auth(http.HandlerFunc(s.handleRecovery)))
-	mux.Handle("POST /api/v1/recovery", s.auth(http.HandlerFunc(s.handleRecovery)))
-	mux.Handle("GET /api/v1/recovery/card", s.auth(http.HandlerFunc(s.handleRecoveryCard)))
-	mux.Handle("POST /api/v1/recovery/discard", s.auth(http.HandlerFunc(s.handleRecoveryDiscard)))
-	mux.Handle("POST /api/v1/recovery/prepare", s.auth(http.HandlerFunc(s.handleRecoveryPrepare)))
-	mux.Handle("POST /api/v1/recovery/abandon-takeover", s.auth(http.HandlerFunc(s.handleAbandonTakeover)))
-	mux.Handle("POST /api/v1/recovery/router-restored", s.auth(http.HandlerFunc(s.handleRouterRestored)))
-	mux.Handle("POST /api/v1/recovery/manual-finish", s.auth(http.HandlerFunc(s.handleManualRecoveryFinish)))
-	mux.Handle("POST /api/v1/recovery/client-validated", s.auth(http.HandlerFunc(s.handleClientValidated)))
-	mux.Handle("POST /api/v1/recovery/client-validation-skip", s.auth(http.HandlerFunc(s.handleClientValidationSkip)))
-	mux.Handle("POST /api/v1/recovery/keep-static", s.auth(http.HandlerFunc(s.handleKeepStaticFinish)))
-	mux.Handle("GET /api/v1/network/discovery", s.auth(http.HandlerFunc(s.handleNetworkDiscovery)))
-	mux.Handle("GET /api/v1/network/defaults", s.auth(http.HandlerFunc(s.handleNetworkDefaults)))
-	mux.Handle("GET /api/v1/network/interfaces", s.auth(http.HandlerFunc(s.handleNetworkInterfaces)))
-	mux.Handle("POST /api/v1/network/apply-static", s.auth(http.HandlerFunc(s.handleApplyStatic)))
-	mux.Handle("POST /api/v1/network/dhcp-probe", s.auth(http.HandlerFunc(s.handleDHCPProbe)))
-	mux.Handle("POST /api/v1/network/restore-dhcp", s.auth(http.HandlerFunc(s.handleRestoreDHCP)))
-	mux.Handle("GET /api/v1/sources", s.auth(http.HandlerFunc(s.handleSources)))
-	mux.Handle("POST /api/v1/sources", s.auth(http.HandlerFunc(s.handleSources)))
-	mux.Handle("POST /api/v1/sources/{id}/refresh", s.auth(http.HandlerFunc(s.handleSourceRefresh)))
-	mux.Handle("POST /api/v1/sources/{id}/apply", s.auth(http.HandlerFunc(s.handleSourceApply)))
-	mux.Handle("GET /api/v1/sources/{id}/preview", s.auth(http.HandlerFunc(s.handleSourcePreview)))
-	mux.Handle("GET /api/v1/sources/{id}/snapshot-location", s.auth(http.HandlerFunc(s.handleSourceSnapshotLocation)))
-	mux.Handle("POST /api/v1/sources/{id}/reveal", s.auth(http.HandlerFunc(s.handleSourceReveal)))
-	mux.Handle("POST /api/v1/sources/{id}/export", s.auth(http.HandlerFunc(s.handleSourceExport)))
-	mux.Handle("GET /api/v1/tailscale", s.auth(http.HandlerFunc(s.handleTailscale)))
-	mux.Handle("GET /api/v1/tailscale/discovery", s.auth(http.HandlerFunc(s.handleTailscaleDiscovery)))
-	mux.Handle("PUT /api/v1/tailscale", s.auth(http.HandlerFunc(s.handleTailscale)))
-	mux.Handle("POST /api/v1/tailscale/forget-identity", s.auth(http.HandlerFunc(s.handleTailscaleForgetIdentity)))
-	mux.Handle("GET /api/v1/profile-overlay", s.auth(http.HandlerFunc(s.handleProfileOverlay)))
-	mux.Handle("PUT /api/v1/profile-overlay", s.auth(http.HandlerFunc(s.handleProfileOverlay)))
-	mux.Handle("GET /api/v1/device-policy", s.auth(http.HandlerFunc(s.handleDevicePolicy)))
-	mux.Handle("PUT /api/v1/device-policy", s.auth(http.HandlerFunc(s.handleDevicePolicy)))
-	mux.Handle("GET /api/v1/devices", s.auth(http.HandlerFunc(s.handleDevices)))
-	mux.Handle("GET /api/v1/device-traffic", s.auth(http.HandlerFunc(s.handleDeviceTraffic)))
-	mux.Handle("GET /api/v1/connections", s.auth(http.HandlerFunc(s.handleConnections)))
-	mux.Handle("POST /api/v1/devices/{device}/connections/refresh", s.auth(http.HandlerFunc(s.handleDeviceConnectionRefresh)))
-	mux.Handle("POST /api/v1/devices/{device}/selectors/{slot}", s.auth(http.HandlerFunc(s.handleDeviceSelection)))
-	mux.Handle("GET /api/v1/policies", s.auth(http.HandlerFunc(s.handlePolicies)))
-	mux.Handle("POST /api/v1/policy-workspace", s.auth(http.HandlerFunc(s.handlePolicyWorkspace)))
-	mux.Handle("POST /api/v1/policies/{group}/selection", s.auth(http.HandlerFunc(s.handlePolicySelection)))
-	mux.Handle("POST /api/v1/policies/{group}/connections/refresh", s.auth(http.HandlerFunc(s.handlePolicyConnectionRefresh)))
-	mux.Handle("GET /api/v1/local-routing", s.auth(http.HandlerFunc(s.handleLocalRouting)))
-	mux.Handle("POST /api/v1/local-routing", s.auth(http.HandlerFunc(s.handleLocalRouting)))
-	mux.Handle("POST /api/v1/local-routing/connections/refresh", s.auth(http.HandlerFunc(s.handleLocalConnectionRefresh)))
-	mux.Handle("GET /api/v1/proxy-health", s.auth(http.HandlerFunc(s.handleProxyHealth)))
-	mux.Handle("POST /api/v1/proxy-health/tests", s.auth(http.HandlerFunc(s.handleProxyHealthTests)))
-	mux.Handle("GET /api/v1/connectivity", s.auth(http.HandlerFunc(s.handleConnectivity)))
-	mux.Handle("POST /api/v1/connectivity/tests", s.auth(http.HandlerFunc(s.handleConnectivityTests)))
-	mux.Handle("GET /api/v1/providers", s.auth(http.HandlerFunc(s.handleProviders)))
-	mux.Handle("GET /api/v1/doctor", s.auth(http.HandlerFunc(s.handleDoctor)))
-	mux.Handle("POST /api/v1/doctor", s.auth(http.HandlerFunc(s.handleDoctor)))
-	mux.Handle("GET /api/v1/diagnostics", s.auth(http.HandlerFunc(s.handleDiagnostics)))
-	mux.Handle("POST /api/v1/providers/{name}/refresh", s.auth(http.HandlerFunc(s.handleProviderRefresh)))
-	mux.Handle("GET /api/v1/operations/{id}", s.auth(http.HandlerFunc(s.handleOperation)))
-	mux.Handle("GET /api/v1/operations", s.auth(http.HandlerFunc(s.handleOperations)))
-	mux.Handle("GET /api/v1/events", s.auth(http.HandlerFunc(s.handleEvents)))
+	if local || s.lanMode() {
+		mux.HandleFunc("GET /enter", s.handleEnter)
+		mux.HandleFunc("GET /bootstrap", s.exchangeBootstrap)
+		mux.HandleFunc("POST /api/v1/session/bootstrap", s.handleSessionBootstrap)
+	}
+	if local {
+		mux.HandleFunc("GET /api/v1/auth/session", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "no-store")
+			writeJSON(w, http.StatusOK, map[string]string{"mode": "local"})
+		})
+		mux.Handle("POST /api/v1/recovery/archive", auth(s.recoveryMutation(s.handleArchiveRecovery)))
+		mux.Handle("GET /api/v1/lan-access", auth(http.HandlerFunc(s.lan.handleConfig)))
+		mux.Handle("PUT /api/v1/lan-access", auth(http.HandlerFunc(s.lan.handleConfig)))
+		mux.Handle("POST /api/v1/lan-access/password", auth(http.HandlerFunc(s.lan.handleResetPassword)))
+	} else {
+		mux.HandleFunc("GET /api/v1/auth/session", s.lan.handleSession)
+		mux.HandleFunc("POST /api/v1/auth/login", s.lan.handleLogin)
+		mux.HandleFunc("POST /api/v1/auth/logout", s.lan.handleLogout)
+		mux.Handle("POST /api/v1/auth/password", auth(http.HandlerFunc(s.lan.handleChangePassword)))
+	}
+	mux.Handle("GET /api/v1/overview", auth(http.HandlerFunc(s.handleOverview)))
+	mux.Handle("GET /api/v1/config", auth(http.HandlerFunc(s.handleControlConfig)))
+	mux.Handle("PUT /api/v1/config", auth(s.recoveryMutation(s.handleControlConfig)))
+	mux.Handle("GET /api/v1/menubar", auth(http.HandlerFunc(s.handleMenuBar)))
+	mux.Handle("GET /api/v1/ui-preferences", auth(http.HandlerFunc(s.handleUIPreferences)))
+	mux.Handle("PUT /api/v1/ui-preferences", auth(http.HandlerFunc(s.handleUIPreferences)))
+	mux.Handle("GET /api/v1/sleep-prevention", auth(http.HandlerFunc(s.handleSleepPrevention)))
+	mux.Handle("PUT /api/v1/sleep-prevention", auth(http.HandlerFunc(s.handleSleepPrevention)))
+	mux.Handle("GET /api/v1/gateway/plan", auth(http.HandlerFunc(s.handleGatewayPlan)))
+	mux.Handle("POST /api/v1/gateway/plan", auth(http.HandlerFunc(s.handleGatewayPlan)))
+	mux.Handle("POST /api/v1/gateway/start", auth(http.HandlerFunc(s.handleGatewayAction)))
+	mux.Handle("POST /api/v1/gateway/stop", auth(http.HandlerFunc(s.handleGatewayAction)))
+	mux.Handle("POST /api/v1/gateway/reload", auth(http.HandlerFunc(s.handleGatewayAction)))
+	mux.Handle("POST /api/v1/gateway/restart-mihomo", auth(http.HandlerFunc(s.handleGatewayAction)))
+	mux.Handle("GET /api/v1/recovery", auth(http.HandlerFunc(s.handleRecovery)))
+	mux.Handle("POST /api/v1/recovery", auth(s.recoveryMutation(s.handleRecovery)))
+	mux.Handle("GET /api/v1/recovery/card", auth(http.HandlerFunc(s.handleRecoveryCard)))
+	mux.Handle("POST /api/v1/recovery/discard", auth(s.stoppedRecoveryMutation(s.handleRecoveryDiscard)))
+	mux.Handle("POST /api/v1/recovery/prepare", auth(s.stoppedRecoveryMutation(s.handleRecoveryPrepare)))
+	mux.Handle("POST /api/v1/recovery/abandon-takeover", auth(s.stoppedRecoveryMutation(s.handleAbandonTakeover)))
+	mux.Handle("POST /api/v1/recovery/router-restored", auth(s.stoppedRecoveryMutation(s.handleRouterRestored)))
+	mux.Handle("POST /api/v1/recovery/manual-finish", auth(s.stoppedRecoveryMutation(s.handleManualRecoveryFinish)))
+	mux.Handle("POST /api/v1/recovery/client-validated", auth(s.recoveryMutation(s.handleClientValidated)))
+	mux.Handle("POST /api/v1/recovery/client-validation-skip", auth(s.recoveryMutation(s.handleClientValidationSkip)))
+	mux.Handle("POST /api/v1/recovery/keep-static", auth(s.stoppedRecoveryMutation(s.handleKeepStaticFinish)))
+	mux.Handle("GET /api/v1/network/discovery", auth(http.HandlerFunc(s.handleNetworkDiscovery)))
+	mux.Handle("GET /api/v1/network/defaults", auth(http.HandlerFunc(s.handleNetworkDefaults)))
+	mux.Handle("GET /api/v1/network/interfaces", auth(http.HandlerFunc(s.handleNetworkInterfaces)))
+	mux.Handle("POST /api/v1/network/apply-static", auth(s.stoppedRecoveryMutation(s.handleApplyStatic)))
+	mux.Handle("POST /api/v1/network/dhcp-probe", auth(s.stoppedRecoveryMutation(s.handleDHCPProbe)))
+	mux.Handle("POST /api/v1/network/restore-dhcp", auth(s.stoppedRecoveryMutation(s.handleRestoreDHCP)))
+	mux.Handle("GET /api/v1/sources", auth(http.HandlerFunc(s.handleSources)))
+	mux.Handle("POST /api/v1/sources", auth(s.sourceMutation(s.handleSources)))
+	mux.Handle("POST /api/v1/sources/{id}/refresh", auth(s.sourceMutation(s.handleSourceRefresh)))
+	mux.Handle("POST /api/v1/sources/{id}/apply", auth(s.sourceMutation(s.handleSourceApply)))
+	mux.Handle("DELETE /api/v1/sources/{id}", auth(s.sourceMutation(s.handleSourceDelete)))
+	mux.Handle("GET /api/v1/sources/{id}/preview", auth(http.HandlerFunc(s.handleSourcePreview)))
+	if s.lanMode() {
+		mux.Handle("GET /api/v1/sources/{id}/download", auth(http.HandlerFunc(s.handleNASDownload)))
+	}
+	if local {
+		mux.Handle("GET /api/v1/sources/{id}/snapshot-location", auth(http.HandlerFunc(s.handleSourceSnapshotLocation)))
+		mux.Handle("POST /api/v1/sources/{id}/reveal", auth(http.HandlerFunc(s.handleSourceReveal)))
+		mux.Handle("POST /api/v1/sources/{id}/export", auth(http.HandlerFunc(s.handleSourceExport)))
+	}
+	mux.Handle("GET /api/v1/tailscale", auth(http.HandlerFunc(s.handleTailscale)))
+	mux.Handle("GET /api/v1/tailscale/discovery", auth(http.HandlerFunc(s.handleTailscaleDiscovery)))
+	mux.Handle("PUT /api/v1/tailscale", auth(http.HandlerFunc(s.handleTailscale)))
+	mux.Handle("POST /api/v1/tailscale/forget-identity", auth(http.HandlerFunc(s.handleTailscaleForgetIdentity)))
+	mux.Handle("GET /api/v1/custom-dns", auth(http.HandlerFunc(s.handleCustomDNS)))
+	mux.Handle("PUT /api/v1/custom-dns", auth(http.HandlerFunc(s.handleCustomDNS)))
+	mux.Handle("POST /api/v1/custom-dns/import", auth(http.HandlerFunc(s.handleCustomDNSImport)))
+	mux.Handle("POST /api/v1/custom-dns/preview", auth(http.HandlerFunc(s.handleCustomDNSPreview)))
+	mux.Handle("GET /api/v1/profile-overlay", auth(http.HandlerFunc(s.handleProfileOverlay)))
+	mux.Handle("PUT /api/v1/profile-overlay", auth(http.HandlerFunc(s.handleProfileOverlay)))
+	mux.Handle("GET /api/v1/device-policy", auth(http.HandlerFunc(s.handleDevicePolicy)))
+	mux.Handle("PUT /api/v1/device-policy", auth(http.HandlerFunc(s.handleDevicePolicy)))
+	mux.Handle("POST /api/v1/device-policy/rebind", auth(http.HandlerFunc(s.handleDeviceRebind)))
+	mux.Handle("GET /api/v1/devices", auth(http.HandlerFunc(s.handleDevices)))
+	mux.Handle("GET /api/v1/device-traffic", auth(http.HandlerFunc(s.handleDeviceTraffic)))
+	mux.Handle("GET /api/v1/connections", auth(http.HandlerFunc(s.handleConnections)))
+	mux.Handle("POST /api/v1/devices/{device}/connections/refresh", auth(http.HandlerFunc(s.handleDeviceConnectionRefresh)))
+	mux.Handle("POST /api/v1/devices/{device}/selectors/{slot}", auth(http.HandlerFunc(s.handleDeviceSelection)))
+	mux.Handle("GET /api/v1/policies", auth(http.HandlerFunc(s.handlePolicies)))
+	mux.Handle("POST /api/v1/policy-workspace", auth(http.HandlerFunc(s.handlePolicyWorkspace)))
+	mux.Handle("POST /api/v1/policies/{group}/selection", auth(http.HandlerFunc(s.handlePolicySelection)))
+	mux.Handle("POST /api/v1/policies/{group}/connections/refresh", auth(http.HandlerFunc(s.handlePolicyConnectionRefresh)))
+	mux.Handle("GET /api/v1/local-routing", auth(http.HandlerFunc(s.handleLocalRouting)))
+	mux.Handle("POST /api/v1/local-routing", auth(http.HandlerFunc(s.handleLocalRouting)))
+	mux.Handle("POST /api/v1/local-routing/connections/refresh", auth(http.HandlerFunc(s.handleLocalConnectionRefresh)))
+	mux.Handle("GET /api/v1/proxy-health", auth(http.HandlerFunc(s.handleProxyHealth)))
+	mux.Handle("POST /api/v1/proxy-health/tests", auth(http.HandlerFunc(s.handleProxyHealthTests)))
+	mux.Handle("GET /api/v1/connectivity", auth(http.HandlerFunc(s.handleConnectivity)))
+	mux.Handle("POST /api/v1/connectivity/tests", auth(http.HandlerFunc(s.handleConnectivityTests)))
+	mux.Handle("GET /api/v1/providers", auth(http.HandlerFunc(s.handleProviders)))
+	mux.Handle("GET /api/v1/doctor", auth(http.HandlerFunc(s.handleDoctor)))
+	mux.Handle("POST /api/v1/doctor", auth(http.HandlerFunc(s.handleDoctor)))
+	mux.Handle("GET /api/v1/diagnostics", auth(http.HandlerFunc(s.handleDiagnostics)))
+	mux.Handle("POST /api/v1/providers/{name}/refresh", auth(http.HandlerFunc(s.handleProviderRefresh)))
+	mux.Handle("GET /api/v1/operations/{id}", auth(http.HandlerFunc(s.handleOperation)))
+	mux.Handle("GET /api/v1/operations", auth(http.HandlerFunc(s.handleOperations)))
+	mux.Handle("GET /api/v1/events", auth(http.HandlerFunc(s.handleEvents)))
+	mux.Handle("/api/", http.NotFoundHandler())
 	if s.static != nil {
 		mux.Handle("/", s.static)
 	} else {
@@ -379,11 +451,11 @@ func (s *Server) Handler() http.Handler {
 			http.Error(w, "Web UI is not built", http.StatusServiceUnavailable)
 		})
 	}
-	return s.securityHeaders(mux)
+	return mux
 }
 
 func (s *Server) handleControlConfig(w http.ResponseWriter, r *http.Request) {
-	cfg, err := config.Load(s.configPath)
+	cfg, err := config.LoadEditable(s.configPath)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "config_invalid", err.Error())
 		return
@@ -394,7 +466,7 @@ func (s *Server) handleControlConfig(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, controlConfigFrom(cfg, revision))
 		return
 	}
-	recovery, _ := s.store.Recovery()
+	recovery := s.recoveryView(cfg)
 	if recovery.Required && recovery.Stage != RecoveryPrepared {
 		writeError(w, http.StatusConflict, "recovery_required", "finish network recovery before editing topology")
 		return
@@ -407,6 +479,12 @@ func (s *Server) handleControlConfig(w http.ResponseWriter, r *http.Request) {
 	var input ControlConfig
 	if err := decodeJSON(r, &input, 256<<10); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	if s.lanMode() && (input.Gateway.Mode != config.GatewayModeSameLAN || input.DHCP.Enabled ||
+		input.LocalSystemProxy.Enabled || (input.LocalSystemDNS != nil && input.LocalSystemDNS.Enabled) ||
+		(input.Transparent.TUNIPv6 != "" && input.Transparent.TUNIPv6 != config.TUNIPv6Off)) {
+		writeError(w, http.StatusUnprocessableEntity, "config_validation_failed", "fnOS 仅支持 IPv4 旁路由，宿主网络由系统管理")
 		return
 	}
 	payload, _ := json.Marshal(input)
@@ -446,13 +524,15 @@ func controlConfigFrom(cfg config.Config, revision string) ControlConfig {
 		dnsUpstream = config.MihomoDNSUpstream
 	}
 	storeFakeIP := cfg.Mihomo.StoreFakeIP
+	snifferEnabled := cfg.Mihomo.SnifferEnabled
+	macTUNIPv6 := cfg.Transparent.MacTUNIPv6
 	return ControlConfig{
 		SchemaVersion: SchemaVersion, Revision: revision,
 		Gateway:          GatewayConfigInput{Mode: cfg.Gateway.Mode, Interface: cfg.Gateway.Interface, LANIP: cfg.Gateway.LANIP, LANPrefixLen: lan.PrefixLenOrDefault(cfg.Gateway.LANPrefixLen), UpstreamInterface: cfg.Gateway.UpstreamInterface},
 		DHCP:             DHCPConfigInput{Enabled: cfg.DHCP.Enabled, RangeStart: cfg.DHCP.RangeStart, RangeEnd: cfg.DHCP.RangeEnd, LeaseTime: cfg.DHCP.LeaseTime, Domain: cfg.DHCP.Domain, BypassGateway: cfg.DHCP.BypassGateway, BypassDNS: append([]string{}, cfg.DHCP.BypassDNS...)},
 		DNS:              DNSConfigInput{Listen: cfg.DNS.Listen, Upstream: dnsUpstream, IPv6: cfg.DNS.IPv6},
-		Mihomo:           MihomoConfigInput{StoreFakeIP: &storeFakeIP},
-		Transparent:      TransparentConfigInput{Mode: cfg.Transparent.Mode, StrictRoute: cfg.Transparent.TUNStrictRoute, TUNIPv6: cfg.Transparent.TUNIPv6, IPv6SharedL2Ready: cfg.Transparent.IPv6SharedL2Ready},
+		Mihomo:           MihomoConfigInput{StoreFakeIP: &storeFakeIP, SnifferEnabled: &snifferEnabled},
+		Transparent:      TransparentConfigInput{TUNStack: &cfg.Transparent.TUNStack, MacTUNIPv6: &macTUNIPv6, Mode: cfg.Transparent.Mode, StrictRoute: cfg.Transparent.TUNStrictRoute, TUNIPv6: cfg.Transparent.TUNIPv6, IPv6SharedL2Ready: cfg.Transparent.IPv6SharedL2Ready},
 		LocalSystemProxy: LocalSystemProxyConfigInput{Enabled: cfg.LocalSystemProxy.Enabled},
 		LocalSystemDNS:   &LocalSystemDNSConfigInput{Enabled: cfg.LocalSystemDNS.Enabled},
 		DevicePolicy:     DevicePolicyConfigInput{Enabled: cfg.DevicePolicy.File != "", ProtectedIPv4: append([]string{}, cfg.DevicePolicy.ProtectedIPv4...)},
@@ -476,6 +556,8 @@ func (s *Server) Serve(ctx context.Context) error {
 	if s.autostartGateway {
 		go s.restoreGatewayIfDesired()
 	}
+	s.lan.start(ctx)
+	defer s.lan.close()
 	go s.monitorMihomoRecovery(ctx)
 	go func() {
 		<-ctx.Done()
@@ -589,12 +671,16 @@ func (s *Server) securityHeaders(next http.Handler) http.Handler {
 				fmt.Sprintf("request host %q is not allowed (expect BaseURL host, private LAN IP, opensurge.<fnid>.fnos.net, or OPENSURGE_ALLOWED_HOSTS)", host))
 			return
 		}
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Referrer-Policy", "no-referrer")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'")
+		setControlSecurityHeaders(w)
 		next.ServeHTTP(w, r)
 	})
+}
+
+func setControlSecurityHeaders(w http.ResponseWriter) {
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'")
 }
 
 func (s *Server) auth(next http.Handler) http.Handler {
@@ -644,6 +730,13 @@ func (s *Server) exchangeBootstrap(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Bootstrap link is invalid or expired", http.StatusUnauthorized)
 		return
 	}
+	if s.lanMode() {
+		s.lan.mu.Lock()
+		defer s.lan.mu.Unlock()
+		s.lan.issueSessionLocked(w, r)
+		http.Redirect(w, r, "/"+grant.path, http.StatusFound)
+		return
+	}
 	s.issueWebSession(w, r, grant.path)
 }
 
@@ -653,7 +746,7 @@ func (s *Server) handleEnter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := allowedWebPath(r.URL.Query().Get("path"))
-	s.issueWebSession(w, r, path)
+	http.Redirect(w, r, "/"+path, http.StatusFound)
 }
 
 func (s *Server) issueWebSession(w http.ResponseWriter, r *http.Request, path string) {
@@ -726,11 +819,17 @@ func (s *Server) overview(ctx context.Context) (Overview, error) {
 func (s *Server) readOverview(ctx context.Context, inventory bool) (Overview, error) {
 	cfg, desiredErr := config.Load(s.configPath)
 	if desiredErr != nil {
-		cfg, _ = config.LoadRuntime(s.configPath)
+		var recoveryErr error
+		cfg, recoveryErr = config.LoadRecovery(s.configPath)
+		if recoveryErr != nil {
+			// Never probe relative/default runtime paths after an unreadable
+			// config: absence there is not evidence that the gateway stopped.
+			return Overview{}, fmt.Errorf("read configuration for runtime status: %w", recoveryErr)
+		}
 	}
 	revision := fileDigest(s.configPath)
 	paths := runtime.NewPaths(cfg)
-	leases, _ := device.LoadLeases(paths.LeaseFile)
+	leases, leasesErr := device.LoadLeases(paths.LeaseFile)
 	if leases == nil {
 		leases = []device.Client{}
 	}
@@ -776,6 +875,12 @@ func (s *Server) readOverview(ctx context.Context, inventory bool) (Overview, er
 		providers.RuleProviders = []mihomo.RuleProvider{}
 	}
 	status, statusErr, recovery, presentation := s.observeGateway(ctx, cfg)
+	if status.DevicesError == "" && leasesErr != nil {
+		status.DevicesError = "read DHCP leases: " + leasesErr.Error()
+	}
+	if status.DevicesError != "" {
+		warnings = append(warnings, "device observations incomplete: "+status.DevicesError)
+	}
 	presentation.ConfigPending = desiredDigest != appliedDigest || desiredProfileDigest != appliedProfileDigest
 	presentation.DiagnosisWarning = !controlDoctorHealthy
 	if groupErr != nil && status.Gateway == "running" {
@@ -823,15 +928,14 @@ func (s *Server) handleMenuBar(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "menubar_unavailable", err.Error())
 		return
 	}
-	cfg, _ := config.LoadRuntime(s.configPath)
 	writeJSON(w, http.StatusOK, MenuBarStatus{
 		Presentation:  overview.Presentation,
 		SchemaVersion: SchemaVersion, Revision: overview.Revision, Gateway: overview.Status.Gateway,
-		Topology: cfg.Gateway.Mode, LANIP: overview.Status.LANIP, DHCP: overview.Status.DHCP,
+		Topology: overview.Topology, LANIP: overview.Status.LANIP, DHCP: overview.Status.DHCP,
 		Mihomo: overview.Status.Mihomo, MihomoError: overview.Status.MihomoError, PFAnchor: overview.Status.PFAnchor, Forwarding: overview.Status.Forwarding,
 		IPv4Takeover: overview.Status.IPv4Takeover, IPv6Takeover: overview.Status.IPv6Takeover,
 		TUN: overview.Status.TUN, TUNInterface: overview.Status.TUNInterface, TUNError: overview.Status.TUNError,
-		ClientCount: overview.Status.ClientCount, Drift: overview.Drift, DoctorHealthy: overview.DoctorHealthy,
+		ClientCount: overview.Status.ClientCount, DevicesError: overview.Status.DevicesError, Drift: overview.Drift, DoctorHealthy: overview.DoctorHealthy,
 		Recovery: overview.Recovery.Required, RecoveryStage: overview.Recovery.Stage, Warnings: overview.Warnings,
 		MihomoRecovery:  overview.MihomoRecovery,
 		SleepPrevention: overview.SleepPrevention,
@@ -948,6 +1052,16 @@ func (s *Server) handleGatewayPlan(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if cfg.Gateway.Mode == config.GatewayModeSameWiFiDHCP || cfg.Gateway.Mode == config.GatewayModeSameLAN {
+		preview, dnsErr := s.takeoverDNS(r.Context(), cfg)
+		if dnsErr != nil {
+			plan.Blockers = append(plan.Blockers, dnsErr.Error())
+		} else {
+			plan.SystemDNSAdaptations = preview.SystemDNSAdaptations
+			plan.DNSConflict = len(preview.Blockers) > 0
+			plan.Blockers = append(plan.Blockers, preview.Blockers...)
+		}
+	}
 	writeJSON(w, http.StatusOK, plan)
 }
 
@@ -982,14 +1096,18 @@ func (s *Server) handleGatewayAction(w http.ResponseWriter, r *http.Request) {
 			s.lifecycleMu.Unlock()
 		}
 	}()
-	cfg, err := config.LoadRuntime(s.configPath)
+	loadConfig := config.LoadRuntime
+	if action == "stop" {
+		loadConfig = config.LoadRecovery
+	}
+	cfg, err := loadConfig(s.configPath)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "config_invalid", err.Error())
 		return
 	}
-	recovery, _ := s.store.Recovery()
+	recovery, recoveryErr := s.store.Recovery()
 	if action == "start" && cfg.Gateway.Mode == config.GatewayModeSameWiFiDHCP {
-		if recovery.Stage != RecoveryRouterDHCPDisabledConfirmed {
+		if recoveryForConfig(cfg, recovery, recoveryErr).Stage != RecoveryRouterDHCPDisabledConfirmed {
 			writeError(w, http.StatusConflict, "recovery_precondition", "same-LAN DHCP takeover requires persisted confirmation that router DHCP is disabled")
 			return
 		}
@@ -1022,6 +1140,7 @@ func (s *Server) handleGatewayAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var manualRuntimeStart time.Time
 	if action == "restart-mihomo" {
 		state, exists, stateErr := runtime.LoadState(runtime.NewPaths(cfg).StateFile)
 		if stateErr != nil {
@@ -1041,6 +1160,11 @@ func (s *Server) handleGatewayAction(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusConflict, "runtime_interrupted", "gateway runtime was interrupted by a system reboot; stop to clean stale state before starting again")
 			return
 		}
+		manualRuntimeStart = state.StartedAt
+		if state.StopRequested {
+			writeError(w, http.StatusConflict, "gateway_stopping", "finish gateway stop cleanup before restarting mihomo")
+			return
+		}
 		if !mihomoRecoveryStageAllowed(cfg.Gateway.Mode, recovery.Stage) {
 			writeError(w, http.StatusConflict, "recovery_precondition", "same-LAN DHCP takeover can restart mihomo only while the gateway is active")
 			return
@@ -1055,8 +1179,10 @@ func (s *Server) handleGatewayAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.gatewayActivity.update(op)
-	if action == "restart-mihomo" {
-		s.mihomoRecovery.beginManual()
+	if action == "stop" {
+		s.mihomoRecovery.cancelForStop()
+	} else if action == "restart-mihomo" {
+		s.mihomoRecovery.beginManual(manualRuntimeStart)
 	}
 	switch action {
 	case "start":
@@ -1069,17 +1195,17 @@ func (s *Server) handleGatewayAction(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	locked = false
-	go s.runOperationLocked(op, cfg.Gateway.Mode, recovery, startWorkspace, nil)
+	go s.runOperationLocked(context.Background(), op, cfg.Gateway.Mode, recovery, startWorkspace, nil)
 	writeJSON(w, http.StatusAccepted, op)
 }
 
-func (s *Server) runOperationLocked(op Operation, topology string, recoveryBefore RecoveryState, startWorkspace *PolicyWorkspaceInput, completed func(error)) {
+func (s *Server) runOperationLocked(parent context.Context, op Operation, topology string, recoveryBefore RecoveryState, startWorkspace *PolicyWorkspaceInput, completed func(error)) {
 	defer s.lifecycleMu.Unlock()
-	s.runOperation(op, topology, recoveryBefore, startWorkspace, completed)
+	s.runOperation(parent, op, topology, recoveryBefore, startWorkspace, completed)
 }
 
-func (s *Server) runOperation(op Operation, topology string, recoveryBefore RecoveryState, startWorkspace *PolicyWorkspaceInput, completed func(error)) {
-	ctx, cancel := context.WithTimeout(context.Background(), gatewayOperationTimeout)
+func (s *Server) runOperation(parent context.Context, op Operation, topology string, recoveryBefore RecoveryState, startWorkspace *PolicyWorkspaceInput, completed func(error)) {
+	ctx, cancel := context.WithTimeout(parent, gatewayOperationTimeout)
 	defer cancel()
 	ctx = s.observeOperation(ctx, &op)
 	var err error
@@ -1093,76 +1219,42 @@ func (s *Server) runOperation(op Operation, topology string, recoveryBefore Reco
 		err = s.runner.Run(ctx, op.Kind, s.configPath)
 	}
 	op.UpdatedAt = time.Now().UTC()
+	if err == nil {
+		if saveErr := s.recordGatewayTransition(op.Kind, topology); saveErr != nil {
+			err = fmt.Errorf("gateway %s succeeded but DHCP recovery could not be saved: %w", op.Kind, saveErr)
+		}
+	} else if op.Kind == "start" {
+		err = errors.Join(err, s.recordStartRecoveryFailure(topology, recoveryBefore, err))
+	} else if op.Kind == "reload" {
+		err = errors.Join(err, s.recordReloadRecoveryFailure(topology, recoveryBefore, err, nil))
+	}
+	op.State = "succeeded"
 	if err != nil {
-		op.State = "failed"
-		op.Error = err.Error()
-		if op.Kind == "start" {
-			s.recordStartRecoveryFailure(topology, recoveryBefore, err)
-		}
-		if op.Kind == "reload" {
-			s.recordReloadRecoveryFailure(topology, recoveryBefore, err)
-		}
-	} else {
-		op.State = "succeeded"
-		if topology == config.GatewayModeSameWiFiDHCP && (op.Kind == "start" || op.Kind == "stop") {
-			recovery, _ := s.store.Recovery()
-			recovery.Topology = topology
-			if op.Kind == "start" {
-				recovery.Stage = RecoveryGatewayActive
-				recovery.ClientValidationSkipped = false
-			} else {
-				recovery.Stage = RecoveryGatewayStopped
-			}
-			recovery.Required = true
-			_ = s.store.SaveRecovery(recovery)
-		}
+		op.State, op.Error = "failed", err.Error()
 	}
 	_ = s.store.SaveOperation(op)
 	s.gatewayActivity.update(op)
 	if completed != nil {
 		completed(err)
 	} else if op.Kind == "restart-mihomo" {
-		s.mihomoRecovery.finishManual(err)
+		s.mihomoRecovery.finish(err)
 	}
 }
 
-func (s *Server) recordStartRecoveryFailure(topology string, recoveryBefore RecoveryState, startErr error) {
+func (s *Server) recordStartRecoveryFailure(topology string, recoveryBefore RecoveryState, startErr error) error {
 	if topology != config.GatewayModeSameWiFiDHCP || recoveryBefore.Stage != RecoveryRouterDHCPDisabledConfirmed {
-		return
+		return nil
 	}
 	cfg, err := config.LoadRuntime(s.configPath)
 	if err != nil {
-		return
+		return nil
 	}
 	if _, exists, stateErr := runtime.LoadState(runtime.NewPaths(cfg).StateFile); stateErr != nil || exists {
-		return
+		return nil
 	}
 	recoveryBefore.Required = true
 	appendRecoveryNote(&recoveryBefore, "gateway start failed and runtime changes were rolled back; router DHCP may remain disabled; resolve the error and retry, or abandon takeover and recover the LAN: "+startErr.Error())
-	_ = s.store.SaveRecovery(recoveryBefore)
-}
-
-func (s *Server) recordReloadRecoveryFailure(topology string, recoveryBefore RecoveryState, reloadErr error) {
-	if topology != config.GatewayModeSameWiFiDHCP || strings.Contains(reloadErr.Error(), "reload stop failed") {
-		return
-	}
-	cfg, err := config.LoadRuntime(s.configPath)
-	if err != nil {
-		return
-	}
-	_, exists, stateErr := runtime.LoadState(runtime.NewPaths(cfg).StateFile)
-	restartFailed := strings.Contains(reloadErr.Error(), "reload start failed after gateway stop")
-	if stateErr != nil || (!restartFailed && exists) {
-		return
-	}
-	recoveryBefore.Topology = topology
-	recoveryBefore.Stage = RecoveryRouterDHCPDisabledConfirmed
-	recoveryBefore.Required = true
-	if recoveryBefore.RecoveryNotes != "" {
-		recoveryBefore.RecoveryNotes += "; "
-	}
-	recoveryBefore.RecoveryNotes += "gateway reload failed after services stopped; router DHCP remains disabled; retry start or recover the LAN"
-	_ = s.store.SaveRecovery(recoveryBefore)
+	return s.store.SaveRecovery(recoveryBefore)
 }
 
 func (s *Server) handleOperation(w http.ResponseWriter, r *http.Request) {
@@ -1202,7 +1294,12 @@ func (s *Server) handleRecovery(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
-	current, _ := s.store.Recovery()
+	cfg, cfgErr := config.LoadRecovery(s.configPath)
+	current, err := s.store.Recovery()
+	if cfgErr != nil || recoveryForConfig(cfg, current, err).Stage == RecoveryReview {
+		writeError(w, http.StatusConflict, "recovery_read_failed", "cannot update incomplete recovery record")
+		return
+	}
 	current.RecoveryNotes = update.RecoveryNotes
 	if err := s.store.SaveRecovery(current); err != nil {
 		writeError(w, http.StatusInternalServerError, "recovery_write_failed", err.Error())
@@ -1273,7 +1370,7 @@ func (s *Server) handleAbandonTakeover(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "recovery_snapshot_missing", "saved network recovery data is missing")
 		return
 	}
-	cfg, err := config.LoadRuntime(s.configPath)
+	cfg, err := config.LoadRecovery(s.configPath)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "config_invalid", err.Error())
 		return
@@ -1387,28 +1484,72 @@ func validateClientAcceptance(cfg config.Config, clientIPv4 string) error {
 	if err != nil {
 		return fmt.Errorf("load leases: %w", err)
 	}
-	matched := false
+	var mac string
 	for _, lease := range leases {
 		if lease.IP == clientIPv4 && lease.Online {
-			matched = true
+			mac = lease.MAC
 			break
 		}
 	}
-	if !matched {
+	if mac == "" {
 		return fmt.Errorf("no active DHCP lease for %s", clientIPv4)
 	}
-	dnsLog, _ := os.ReadFile(paths.DNSMasqLog)
-	if !bytes.Contains(dnsLog, []byte("DHCPACK")) || !bytes.Contains(dnsLog, []byte(clientIPv4)) {
+	// Both logs start afresh with the service. Match complete records, and
+	// discard a previous lease holder's DNS evidence if an IP is reassigned.
+	var ack, query bool
+	scanClientLog(paths.DNSMasqLog, func(line string) bool {
+		if _, msg, ok := strings.Cut(line, "]: "); ok {
+			line = msg
+		}
+		fields := strings.Fields(line)
+		switch {
+		case len(fields) >= 3 && fields[0] == "DHCPACK("+cfg.Gateway.Interface+")" && fields[1] == clientIPv4:
+			ack = strings.EqualFold(fields[2], mac)
+			if !ack {
+				query = false
+			}
+		case ack && len(fields) == 4 && strings.HasPrefix(fields[0], "query[") && fields[2] == "from" && fields[3] == clientIPv4:
+			query = true
+		}
+		return false
+	})
+	if !ack {
 		return fmt.Errorf("DHCPACK evidence for %s was not found", clientIPv4)
 	}
-	if !bytes.Contains(dnsLog, []byte("from "+clientIPv4)) {
+	if !query {
 		return fmt.Errorf("DNS query evidence from %s was not found", clientIPv4)
 	}
-	mihomoLog, _ := os.ReadFile(paths.MihomoLog)
-	if !bytes.Contains(mihomoLog, []byte(clientIPv4)) {
+	// The flow log identifies the source, but does not encode the inbound
+	// type. Keep the separate confirmation that no explicit proxy is set.
+	if !scanClientLog(paths.MihomoLog, func(line string) bool {
+		if _, msg, ok := strings.Cut(line, ` level=info msg="`); ok {
+			line = msg
+		}
+		fields := strings.Fields(line)
+		if len(fields) < 4 || (fields[0] != "[TCP]" && fields[0] != "[UDP]") || fields[2] != "-->" {
+			return false
+		}
+		source, err := netip.ParseAddrPort(fields[1])
+		return err == nil && source.Addr().String() == clientIPv4
+	}) {
 		return fmt.Errorf("mihomo TUN source evidence for %s was not found", clientIPv4)
 	}
 	return nil
+}
+
+func scanClientLog(path string, match func(string) bool) bool {
+	file, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	scanner := bufio.NewScanner(file)
+	for scanner.Scan() {
+		if match(scanner.Text()) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) handleNetworkDiscovery(w http.ResponseWriter, r *http.Request) {
@@ -1469,8 +1610,14 @@ func (s *Server) handleNetworkDefaults(w http.ResponseWriter, r *http.Request) {
 	}
 	if mode == config.GatewayModeSameWiFiDHCP {
 		result.BypassGateway = snapshot.Router
-		result.BypassDNS = append([]string(nil), snapshot.DNS...)
-		if len(result.BypassDNS) == 0 && snapshot.Router != "" {
+		// DHCP option 6 contains only IPv4 addresses. Preserve the full
+		// service DNS list in the snapshot for recovery and DNS coordination.
+		for _, server := range snapshot.DNS {
+			if addr, err := netip.ParseAddr(server); err == nil && addr.Is4() {
+				result.BypassDNS = append(result.BypassDNS, server)
+			}
+		}
+		if router, err := netip.ParseAddr(snapshot.Router); len(result.BypassDNS) == 0 && err == nil && router.Is4() {
 			result.BypassDNS = []string{snapshot.Router}
 		}
 		start, end, rangeErr := suggestDHCPRange(snapshot, cfg.DevicePolicy.ProtectedIPv4)
@@ -1484,6 +1631,11 @@ func (s *Server) handleNetworkDefaults(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleRecoveryPrepare(w http.ResponseWriter, r *http.Request) {
+	current, err := s.store.Recovery()
+	if err != nil || !recoveryTerminal(current.Stage) || current.Required {
+		writeError(w, http.StatusConflict, "recovery_precondition", "finish or review the previous recovery before preparing another snapshot")
+		return
+	}
 	cfg, err := config.Load(s.configPath)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "config_invalid", err.Error())
@@ -1511,13 +1663,16 @@ func (s *Server) handleRecoveryPrepare(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, "static_config_invalid", fmt.Sprintf("configured Mac LAN IPv4 %s is incompatible with router %s and subnet mask %s: %v", cfg.Gateway.LANIP, snapshot.Router, snapshot.SubnetMask, err))
 		return
 	}
-	state := RecoveryState{SchemaVersion: SchemaVersion, Stage: RecoveryPrepared, Topology: cfg.Gateway.Mode, NetworkService: snapshot.NetworkService, OriginalIPv4: snapshot.IPv4, OriginalRouter: snapshot.Router, Required: true, NetworkSnapshot: &snapshot}
+	if !s.requireTakeoverReady(w, r, cfg, nil) {
+		return
+	}
+	state := RecoveryState{StaticIntentTracked: true, SchemaVersion: SchemaVersion, Stage: RecoveryPrepared, Topology: cfg.Gateway.Mode, NetworkService: snapshot.NetworkService, OriginalIPv4: snapshot.IPv4, OriginalRouter: snapshot.Router, Required: true, NetworkSnapshot: &snapshot}
 	if err := s.store.SaveRecovery(state); err != nil {
 		writeError(w, http.StatusInternalServerError, "recovery_write_failed", err.Error())
 		return
 	}
 	if err := s.store.SaveRecoveryCard(state); err != nil {
-		_ = s.store.SaveRecovery(RecoveryState{SchemaVersion: SchemaVersion, Stage: RecoveryIdle, Topology: cfg.Gateway.Mode})
+		err = errors.Join(err, s.store.SaveRecovery(current))
 		writeError(w, http.StatusInternalServerError, "recovery_card_failed", err.Error())
 		return
 	}
@@ -1531,12 +1686,33 @@ func (s *Server) handleApplyStatic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state, _ := s.store.Recovery()
-	if state.Stage != RecoveryPrepared || state.NetworkSnapshot == nil {
+	if (state.Stage != RecoveryPrepared && state.Stage != RecoveryApplyingStatic) || state.NetworkSnapshot == nil {
 		writeError(w, http.StatusConflict, "recovery_precondition", "prepare a recovery snapshot before setting static IPv4")
 		return
 	}
 	snapshot := state.NetworkSnapshot
+	if cfg.Gateway.Mode != config.GatewayModeSameWiFiDHCP || cfg.Gateway.Interface != snapshot.Interface {
+		writeError(w, http.StatusConflict, "recovery_precondition", "the saved network no longer matches this interface")
+		return
+	}
 	manual := manualConfigForSnapshot(cfg, *snapshot)
+	if !s.requireTakeoverReady(w, r, cfg, &manual) {
+		return
+	}
+	if state.Stage == RecoveryApplyingStatic {
+		// A laptop can move to another LAN on the same Wi-Fi interface.
+		// Do not replay a previous static address there.
+		current, discoverErr := s.discoverNetwork(r.Context(), manual.NetworkService, manual.Interface)
+		if discoverErr != nil || current.Router != snapshot.Router || current.SubnetMask != snapshot.SubnetMask || current.NetworkService != snapshot.NetworkService || current.Interface != snapshot.Interface {
+			writeError(w, http.StatusConflict, "network_changed", "cannot confirm the original LAN; review the network settings on this Mac")
+			return
+		}
+	}
+	state.Stage, state.Required = RecoveryApplyingStatic, true
+	if err := s.store.SaveRecovery(state); err != nil {
+		writeError(w, http.StatusInternalServerError, "recovery_write_failed", err.Error())
+		return
+	}
 	if err := s.networkRunner.SetManual(r.Context(), s.configPath, manual); err != nil {
 		writeError(w, http.StatusBadGateway, "set_static_failed", err.Error())
 		return
@@ -1567,7 +1743,7 @@ func manualConfigForSnapshot(cfg config.Config, snapshot macosnetwork.Snapshot) 
 }
 
 func (s *Server) handleDHCPProbe(w http.ResponseWriter, r *http.Request) {
-	cfg, err := config.LoadRuntime(s.configPath)
+	cfg, err := config.LoadRecovery(s.configPath)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "config_invalid", err.Error())
 		return
@@ -1728,7 +1904,8 @@ func allowedRecoveryTransition(from, to string) bool {
 		return true
 	}
 	allowed := map[string]string{
-		RecoveryPrepared:                    RecoveryMacStatic,
+		RecoveryPrepared:                    RecoveryApplyingStatic,
+		RecoveryApplyingStatic:              RecoveryMacStatic,
 		RecoveryMacStatic:                   RecoveryRouterDHCPDisabledConfirmed,
 		RecoveryRouterDHCPDisabledConfirmed: RecoveryGatewayActive,
 		RecoveryGatewayStopped:              RecoveryRouterDHCPRestored,
@@ -1766,6 +1943,9 @@ func (s *Server) handleSources(w http.ResponseWriter, r *http.Request) {
 	var source Source
 	var err error
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		// ParseMultipartForm limits memory, not the size of a disk-backed part.
+		// Allow bounded space for the envelope in addition to the file limit.
+		r.Body = http.MaxBytesReader(w, r.Body, maxSourceSize+(64<<10))
 		if err = r.ParseMultipartForm(maxSourceSize); err == nil {
 			file, header, fileErr := r.FormFile("file")
 			if fileErr != nil {
@@ -1859,7 +2039,7 @@ func (s *Server) handleSourceApply(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "profile_overlay_failed", err.Error())
 		return
 	}
-	composition, err := mihomo.ComposeProfileOverlay(sourcePayload, overlay)
+	composition, err := s.composeDNSDraft(sourcePayload, overlay)
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "profile_overlay_incompatible", err.Error())
 		return
@@ -1886,11 +2066,11 @@ func (s *Server) handleSourceApply(w http.ResponseWriter, r *http.Request) {
 	if err == nil && gatewayActive && !result.Reloaded {
 		err = fmt.Errorf("running gateway did not reload the selected profile")
 	}
+	if err != nil && gatewayActive {
+		err = errors.Join(err, s.recordReloadRecoveryFailure(cfg.Gateway.Mode, recovery, err, result.Rollback))
+	}
 	s.finishOperation(operation, err)
 	if err != nil {
-		if gatewayActive {
-			s.recordReloadRecoveryFailure(cfg.Gateway.Mode, recovery, err)
-		}
 		status := http.StatusInternalServerError
 		code := "config_apply_failed"
 		if strings.Contains(err.Error(), "revision conflict") {
@@ -2030,17 +2210,11 @@ func (s *Server) handleDevices(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if cfg.Gateway.Mode == config.GatewayModeSameLAN {
-		connections, connectionErr := s.fetchConnections(r.Context(), cfg)
-		neighbors, neighborErr := s.discoverNeighbors(r.Context(), cfg.Gateway.Interface)
-		response.ObservedDevices = observedLANDevices(connections, neighbors, cfg.Gateway.LANIP, cfg.Gateway.LANPrefixLen, desired.Policy.Devices...)
-		observationErrors := []string{}
-		if connectionErr != nil {
-			observationErrors = append(observationErrors, "mihomo connections: "+connectionErr.Error())
+		observed, observationErr := s.observeSameLAN(r.Context(), cfg, desired.Policy.Devices)
+		response.ObservedDevices = observed
+		if observationErr != nil {
+			response.ObservationError = observationErr.Error()
 		}
-		if neighborErr != nil {
-			observationErrors = append(observationErrors, "macOS neighbor table: "+neighborErr.Error())
-		}
-		response.ObservationError = strings.Join(observationErrors, "; ")
 	}
 	ipv6BlockEnabled := cfg.Transparent.TUNIPv6 != config.TUNIPv6Off
 	annotateCompiledDeviceIPv6BlockState(response.Devices, ipv6BlockEnabled)

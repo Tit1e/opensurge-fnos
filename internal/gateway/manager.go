@@ -46,7 +46,7 @@ type mihomoService interface {
 	WriteConfig() error
 	ValidateWrittenConfig() error
 	ValidateWrittenConfigContext(context.Context) error
-	Start() (int, error)
+	StartContext(context.Context) (int, error)
 	Stop(int) error
 	Running(int) bool
 }
@@ -117,6 +117,7 @@ type gatewayDeps struct {
 	processMatches      func(int, string) (bool, error)
 	warmTailscale       func(context.Context, config.Config) error
 	stopPrepared        func(config.Config) error
+	checkListeners      func(context.Context, config.Config) error
 	now                 func() time.Time
 }
 
@@ -162,6 +163,7 @@ func defaultGatewayDeps() gatewayDeps {
 		processMatches:     process.MatchesFingerprint,
 		warmTailscale:      mihomo.InitiateTailscaleWarmup,
 		stopPrepared:       mihomo.StopPreparedLocked,
+		checkListeners:     mihomo.CheckGatewayListeners,
 		now:                time.Now,
 	}
 }
@@ -224,7 +226,9 @@ func (m *Manager) resolveIPv6(deps gatewayDeps) ipv6Resolution {
 
 func appliedConfigFromState(cfg config.Config, state runtime.State) config.Config {
 	cfg.DNS.IPv6 = state.DNSIPv6
+	cfg.Transparent.MacTUNIPv6 = state.MacTUNIPv6
 	if state.LocalSystemDNS != nil {
+		cfg.LocalSystemDNS.SnapshotCaptured = true
 		cfg.LocalSystemDNS.Resolvers = state.LocalSystemDNS.Resolvers
 		cfg.LocalSystemDNS.Domains = state.LocalSystemDNS.Domains
 	}
@@ -255,18 +259,6 @@ func (m Manager) localSystemDNS(deps gatewayDeps) localSystemDNSService {
 		return deps.newLocalSystemDNS()
 	}
 	return macosnetwork.SystemDNS{}
-}
-
-func (m Manager) restoreSystemDNS(ctx context.Context, deps gatewayDeps, state runtime.State) (bool, error) {
-	if state.LocalSystemDNS == nil || !state.LocalSystemDNS.Owned {
-		return false, nil
-	}
-	ReportProgress(ctx, "restoring_system_dns")
-	owned, err := m.localSystemDNS(deps).Restore(ctx, *state.LocalSystemDNS)
-	if err != nil {
-		return owned, fmt.Errorf("restore Mac system DNS: %w", err)
-	}
-	return owned, nil
 }
 
 func currentBoot(deps gatewayDeps) (runtime.BootSession, error) {
@@ -398,6 +390,11 @@ func (m Manager) startWithCommit(ctx context.Context, commit func() error) error
 	if err := m.preflight(dhcpManager, mihomoManager, pfManager, sysctlManager, deps); err != nil {
 		return err
 	}
+	if deps.checkListeners != nil {
+		if err := deps.checkListeners(ctx, m.cfg); err != nil {
+			return err
+		}
+	}
 	ReportProgress(ctx, "checking_reservations")
 	if err := m.checkReservationConflicts(deps); err != nil {
 		return err
@@ -412,11 +409,12 @@ func (m Manager) startWithCommit(ctx context.Context, commit func() error) error
 	}
 	var systemDNSSnapshot *runtime.SystemDNSSnapshot
 	if m.cfg.ManageSystemDNS() {
-		snapshot, err := m.localSystemDNS(deps).Prepare(ctx, m.cfg.Gateway.UpstreamInterface)
+		snapshot, err := m.prepareSystemDNS(ctx, deps)
 		if err != nil {
 			return fmt.Errorf("prepare Mac system DNS: %w", err)
 		}
 		systemDNSSnapshot = &snapshot
+		m.cfg.LocalSystemDNS.SnapshotCaptured = true
 		m.cfg.LocalSystemDNS.Resolvers = snapshot.Resolvers
 		m.cfg.LocalSystemDNS.Domains = snapshot.Domains
 		mihomoManager = deps.newMihomo(m.cfg, m.paths)
@@ -480,7 +478,7 @@ func (m Manager) startWithCommit(ctx context.Context, commit func() error) error
 		ProfileDigest:       profileDigest,
 		LocalSystemProxy:    systemProxySnapshot,
 		LocalSystemDNS:      systemDNSSnapshot,
-		MacTUNIPv6:          m.cfg.Transparent.TUNEnabled(),
+		MacTUNIPv6:          m.cfg.Transparent.MacTUNIPv6Enabled(),
 		DNSIPv6:             m.cfg.DNS.IPv6,
 		TUNIPv6Requested:    ipv6Resolution.Requested,
 		IPv6PacketEffective: ipv6Resolution.Effective,
@@ -515,8 +513,14 @@ func (m Manager) startWithCommit(ctx context.Context, commit func() error) error
 	if err := checkCanceled(); err != nil {
 		return err
 	}
-	mihomoPID, err := mihomoManager.Start()
+	mihomoPID, err := mihomoManager.StartContext(ctx)
 	if err != nil {
+		if mihomoPID > 0 {
+			state.PIDMihomo = mihomoPID
+			var identityErr error
+			state.MihomoProcessFingerprint, identityErr = processFingerprint(deps, mihomoPID)
+			err = errors.Join(err, identityErr, deps.saveState(m.paths.StateFile, state))
+		}
 		return m.rollback(ctx, err, state, dhcpManager, mihomoManager, pfManager, sysctlManager, systemProxyManager, false)
 	}
 	state.PIDMihomo = mihomoPID
@@ -617,6 +621,9 @@ func (m Manager) startWithCommit(ctx context.Context, commit func() error) error
 			state.LocalSystemDNS.Owned = false
 			return m.rollback(ctx, err, state, dhcpManager, mihomoManager, pfManager, sysctlManager, systemProxyManager, false)
 		}
+		if err := m.backupSystemDNS(*state.LocalSystemDNS); err != nil {
+			return m.rollback(ctx, err, state, dhcpManager, mihomoManager, pfManager, sysctlManager, systemProxyManager, false)
+		}
 		if err := m.localSystemDNS(deps).Enable(ctx, *state.LocalSystemDNS); err != nil {
 			return m.rollback(ctx, fmt.Errorf("enable Mac system DNS: %w", err), state, dhcpManager, mihomoManager, pfManager, sysctlManager, systemProxyManager, false)
 		}
@@ -693,6 +700,9 @@ func (m Manager) reload(ctx context.Context) error {
 	if !state.BelongsToBoot(bootSession) {
 		return fmt.Errorf("gateway runtime was interrupted by a system reboot; run stop to clean the interrupted runtime, then start the gateway")
 	}
+	if state.StopRequested {
+		return fmt.Errorf("gateway stop was requested; finish stop cleanup before reloading")
+	}
 	dhcpManager := deps.newDHCP(m.cfg, m.paths)
 	appliedCfg := appliedConfigFromState(m.cfg, state)
 	mihomoManager := deps.newMihomo(appliedCfg, m.paths)
@@ -706,13 +716,13 @@ func (m Manager) reload(ctx context.Context) error {
 		}
 	}
 	if err := m.validateReloadCandidate(ctx); err != nil {
-		return fmt.Errorf("reload candidate validation failed: %w", err)
+		return &ReloadError{Phase: ReloadValidation, Err: err}
 	}
-	if err := m.stop(ctx); err != nil {
-		return fmt.Errorf("reload stop failed: %w", err)
+	if err := m.stop(ctx, false); err != nil {
+		return &ReloadError{Phase: ReloadStop, Err: err}
 	}
 	if err := m.start(ctx); err != nil {
-		return fmt.Errorf("reload start failed after gateway stop: %w", err)
+		return &ReloadError{Phase: ReloadStart, Err: err}
 	}
 	return nil
 }
@@ -749,6 +759,12 @@ func (m Manager) restartMihomo(ctx context.Context) error {
 	if !state.BelongsToBoot(bootSession) {
 		return fmt.Errorf("gateway runtime was interrupted by a system reboot; run stop to clean the interrupted runtime, then start the gateway")
 	}
+	if state.StopRequested {
+		return fmt.Errorf("gateway stop was requested; finish stop cleanup before restarting mihomo")
+	}
+	if expected, ok := ExpectedRuntimeStart(ctx); ok && !expected.Equal(state.StartedAt) {
+		return fmt.Errorf("gateway runtime changed since the recovery check")
+	}
 	desiredProfileDigest, err := config.MihomoProfileDigest(m.cfg)
 	if err != nil {
 		return fmt.Errorf("digest current imported mihomo profile: %w", err)
@@ -771,12 +787,9 @@ func (m Manager) restartMihomo(ctx context.Context) error {
 	if err := mihomoManager.ValidateWrittenConfig(); err != nil {
 		return fmt.Errorf("prepared mihomo config validation failed: %w", err)
 	}
-	// Restore DNS while the old TUN still exists. A failed restart must never
-	// leave the public capture address installed as the Mac's DNS resolver.
-	reapplyDNS, err := m.restoreSystemDNS(ctx, deps, state)
-	if err != nil {
-		return err
-	}
+	// Try restoring before the old TUN exits, but do not let a DNS failure
+	// prevent replacement of the engine. Keep the original backup throughout.
+	reapplyDNS := m.restoreSystemDNSForRestart(ctx, deps, state)
 	if state.LocalSystemDNS != nil {
 		state.LocalSystemDNS.VerifiedAt = time.Time{}
 		if !reapplyDNS {
@@ -806,8 +819,14 @@ func (m Manager) restartMihomo(ctx context.Context) error {
 		return errors.Join(fmt.Errorf("archive mihomo log before restart: %w", err), restoreSystemProxy())
 	}
 	ReportProgress(ctx, "starting_mihomo")
-	newPID, err := mihomoManager.Start()
+	newPID, err := mihomoManager.StartContext(ctx)
 	if err != nil {
+		if newPID > 0 {
+			state.PIDMihomo = newPID
+			var identityErr error
+			state.MihomoProcessFingerprint, identityErr = processFingerprint(deps, newPID)
+			err = errors.Join(err, identityErr, deps.saveState(m.paths.StateFile, state))
+		}
 		return errors.Join(fmt.Errorf("start replacement mihomo process: %w", err), restoreSystemProxy())
 	}
 	state.PIDMihomo = newPID
@@ -827,14 +846,17 @@ func (m Manager) restartMihomo(ctx context.Context) error {
 	}
 	if reapplyDNS && state.LocalSystemDNS != nil {
 		ReportProgress(ctx, "enabling_system_dns")
+		if err := m.backupSystemDNS(*state.LocalSystemDNS); err != nil {
+			return err
+		}
 		if err := m.localSystemDNS(deps).Enable(ctx, *state.LocalSystemDNS); err != nil {
-			_, restoreErr := m.restoreSystemDNS(context.WithoutCancel(ctx), deps, state)
-			return errors.Join(fmt.Errorf("reapply Mac DNS after mihomo restart: %w", err), restoreErr)
+			m.restoreSystemDNSForRestart(context.WithoutCancel(ctx), deps, state)
+			return fmt.Errorf("reapply Mac DNS after mihomo restart: %w", err)
 		}
 		state.LocalSystemDNS.VerifiedAt = deps.now()
 		if err := deps.saveState(m.paths.StateFile, state); err != nil {
-			_, restoreErr := m.restoreSystemDNS(context.WithoutCancel(ctx), deps, state)
-			return errors.Join(err, restoreErr)
+			m.restoreSystemDNSForRestart(context.WithoutCancel(ctx), deps, state)
+			return err
 		}
 	}
 	m.warmManagedTailscale(ctx, deps)
@@ -890,7 +912,7 @@ func (m Manager) validateReloadCandidate(ctx context.Context) error {
 	}
 	defer os.RemoveAll(temp)
 
-	candidateConfig := m.cfg
+	candidateConfig := WithDNSPreview(ctx, m.cfg)
 	if err := config.PrepareDevicePolicy(&candidateConfig); err != nil {
 		return err
 	}
@@ -934,42 +956,47 @@ func (m Manager) Stop(ctx context.Context) error {
 	if m.gatewayDeps().geteuid() != 0 {
 		return fmt.Errorf("stop requires sudo/root privileges")
 	}
-	return m.withLifecycleLock(func() error { return m.stop(ctx) })
+	return m.withLifecycleLock(func() error { return m.stop(ctx, true) })
 }
 
-func (m Manager) stop(ctx context.Context) error {
+func (m Manager) stop(ctx context.Context, operatorRequested bool) error {
 	ReportProgress(ctx, "checking_runtime")
 	deps := m.gatewayDeps()
 	if deps.geteuid() != 0 {
 		return fmt.Errorf("stop requires sudo/root privileges")
 	}
-	if err := m.stopPreparedEngine(deps); err != nil {
-		return err
-	}
 	state, exists, err := deps.loadState(m.paths.StateFile)
+	if err == nil && exists && operatorRequested && !state.StopRequested {
+		// Keep other processes from recovering this runtime after partial cleanup.
+		state.StopRequested = true
+		if err := deps.saveState(m.paths.StateFile, state); err != nil {
+			fmt.Fprintf(os.Stderr, "Warning: could not record gateway stop request: %v. Continuing cleanup.\n", err)
+		}
+	}
+	// A prepared journal can lack enough identity to signal its process.
+	// Retain that error and journal, but still clean independently tracked
+	// gateway resources instead of making the whole recovery path unavailable.
+	cleanupErr := m.stopPreparedEngine(deps)
 	if err != nil {
-		return err
+		return errors.Join(cleanupErr, err)
 	}
 	if exists {
 		bootSession, bootErr := currentBoot(deps)
 		if bootErr != nil {
-			return fmt.Errorf("determine current boot session: %w", bootErr)
+			return errors.Join(cleanupErr, fmt.Errorf("determine current boot session: %w", bootErr))
 		}
 		if !state.BelongsToBoot(bootSession) {
-			return m.cleanupInterruptedRuntime(ctx, deps, state)
+			return errors.Join(cleanupErr, m.cleanupInterruptedRuntime(ctx, deps, state))
 		}
 	}
-	var cleanupErr error
-	pfManager := deps.newPF(m.cfg, m.paths)
-	sysctlManager := deps.newSysctl()
+	m.restoreSystemDNSBackups(ctx, deps, state)
 	if exists {
-		if _, err := m.restoreSystemDNS(ctx, deps, state); err != nil {
-			return err
-		}
+		pfManager := deps.newPF(m.cfg, m.paths)
+		sysctlManager := deps.newSysctl()
 		if state.LocalSystemProxy != nil {
 			ReportProgress(ctx, "restoring_system_proxy")
 			if err := m.localSystemProxy(deps).Restore(ctx, *state.LocalSystemProxy); err != nil {
-				return fmt.Errorf("restore local system proxy before stopping gateway services: %w", err)
+				return errors.Join(cleanupErr, fmt.Errorf("restore local system proxy before stopping gateway services: %w", err))
 			}
 		}
 		ReportProgress(ctx, "stopping_dns")
@@ -982,7 +1009,11 @@ func (m Manager) stop(ctx context.Context) error {
 		cleanupErr = errors.Join(cleanupErr, stopTrackedProcess(deps, "mihomo", state.PIDMihomo, state.MihomoProcessFingerprint, mihomoManager.Stop))
 		ReportProgress(ctx, "restoring_network")
 		if state.PFAnchorLoaded {
-			cleanupErr = errors.Join(cleanupErr, pfManager.Unload(!state.PFEnabledBefore))
+			if strings.TrimSpace(m.cfg.PF.AnchorName) == "" {
+				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("pf.anchor_name is required to unload the gateway anchor"))
+			} else {
+				cleanupErr = errors.Join(cleanupErr, pfManager.Unload(!state.PFEnabledBefore))
+			}
 		}
 		cleanupErr = errors.Join(cleanupErr, sysctlManager.Restore(state.IPForwardingBefore))
 	}
@@ -1024,7 +1055,12 @@ func (m Manager) cleanupIPv6(ctx context.Context, deps gatewayDeps, state runtim
 		// Fall back to the applied DHCP-owning topology so an older runtime state
 		// still receives a withdrawal during an upgrade stop.
 		if state.IPv6RAEffective || (state.IPv6PacketEffective && applied.cfg.DHCP.Enabled) {
-			cleanupErr = errors.Join(cleanupErr, host.Withdraw(ctx))
+			if err := host.Withdraw(ctx); errors.Is(err, macosipv6.ErrWithdrawalUnavailable) {
+				reportNotice(ctx, "ipv6_withdrawal_unavailable")
+				fmt.Fprintf(os.Stderr, "Warning: %v; continuing local IPv6 cleanup. Clients may retain advertised settings until they expire.\n", err)
+			} else {
+				cleanupErr = errors.Join(cleanupErr, err)
+			}
 		}
 		cleanupErr = errors.Join(cleanupErr, host.RemoveGateway(ctx))
 	}
@@ -1036,9 +1072,7 @@ func (m Manager) cleanupIPv6(ctx context.Context, deps gatewayDeps, state runtim
 }
 
 func (m Manager) cleanupInterruptedRuntime(ctx context.Context, deps gatewayDeps, state runtime.State) error {
-	if _, err := m.restoreSystemDNS(ctx, deps, state); err != nil {
-		return err
-	}
+	m.restoreSystemDNSBackups(ctx, deps, state)
 	if state.LocalSystemProxy != nil {
 		ReportProgress(ctx, "restoring_system_proxy")
 		if err := m.localSystemProxy(deps).Restore(ctx, *state.LocalSystemProxy); err != nil {
@@ -1166,9 +1200,7 @@ func (m Manager) rollback(ctx context.Context, cause error, state runtime.State,
 	ReportProgress(ctx, "rolling_back")
 	deps := m.gatewayDeps()
 	var cleanupErr error
-	if _, err := m.restoreSystemDNS(ctx, deps, state); err != nil {
-		return fmt.Errorf("%w; rollback could not restore Mac system DNS; gateway services and state retained for recovery: %v", cause, err)
-	}
+	m.restoreSystemDNSBackups(ctx, deps, state)
 	if restoreSystemProxy && state.LocalSystemProxy != nil {
 		if err := systemProxyManager.Restore(ctx, *state.LocalSystemProxy); err != nil {
 			return fmt.Errorf("%w; rollback could not restore the local system proxy, so gateway services were left running for recovery: %v", cause, err)

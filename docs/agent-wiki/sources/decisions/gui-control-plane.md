@@ -9,6 +9,16 @@
 网络上下文条。来源页的导入、刷新、完整校验/应用须在触发按钮上显示进行中状态，并在
 完成后保留成功或错误反馈，不能只用全页 disabled 表示受理。
 
+代理与规则源和网络设置中的用户操作结果复用全局悬浮通知，避免在正文中插入
+临时成功/失败横幅或重复显示同一结果。成功提示在可见且未被鼠标或键盘聚焦时
+自动消失；失败提示保留供阅读、复制和手动关闭。通知最多保留最近三条。
+加载失败、字段错误、未保存状态和网络恢复前提仍随对应表单显示。
+多条配置检查阻塞项和提醒汇总为可展开摘要，折叠时显示数量，实际阻塞条件保持不变。
+系统 DNS 恢复失败和 IPv6 撤销通告未发送属于子步骤失败，使用同一全局失败通知，
+不随整体操作成功的进度卡自动消失。按 operation ID 与 notice 去重，进度卡不重复
+展示同一告警；整体生命周期结果仍以后台结果为准。设备读取失败是持续加载状态，
+保留页面内重试与数据不完整提示，不转成反复弹出的操作通知。
+
 overview、menubar 和 state event 通过同一 `presentation` 契约提供展示状态，主窗口
 侧栏、总览卡和原生菜单栏消费该结果。底层 `status.gateway` 保持进程/运行时观测语义，
 不能用于推断启动或重载已完成。Control Service 将当前实例实际拥有的生命周期操作与
@@ -71,6 +81,22 @@ Language saves fence background preference refreshes until the
 mutation completes; async catalog preparation must recheck the request generation
 before updating the rendered language.
 
+## 移动端浏览器布局
+
+浏览器视口不超过 900px 时使用紧凑顶栏与可关闭的导航抽屉，页面入口和快捷设置复用
+桌面侧栏。抽屉开启时锁定背景滚动、限制键盘焦点，并支持 Escape 关闭及焦点返回；
+抽屉状态归属布局组件，开关不触发当前页面重新渲染，滚动锁定保留背景内容宽度与位置。
+未保存草稿的离开确认仍然生效，取消离开不能先关闭导航或丢弃草稿。
+
+所有主页面共用窄屏间距与表单规则，输入字号至少 16px，主要触控目标至少 42px。
+连接表和总览设备流量转换为保留字段标签的卡片；设备清单与策略分组导航可局部横向
+滚动，正文不依赖整页横向滚动。网络拓扑在窄屏使用同一文案数据的纵向结构，来源、
+DNS 编辑器、设备规则、连通性证据、诊断日志和 App 设置也必须保持完整可访问。
+
+界面验收应覆盖 360px、390px、430px 手机宽度及平板/桌面宽度，使用包含设备、连接、
+节点与长文本的场景检查浅色和深色主题，并展开编辑区与详情。浏览器窄视口预览只证明
+布局和交互，不构成真机浏览器或真实网关网络路径的验证。
+
 ## 网关操作与网络设置
 
 Web GUI 总览页的“启动网关”与“停止网关”只导航到 `network` 页面，不得直接调用
@@ -93,11 +119,22 @@ Desired 网络配置默认把 `dns.upstream` 显示为 `127.0.0.1#1053`，形成
 路径。`1.1.1.1` 只作为显式调试预设；TUN 的 `dns-hijack any:53` 仍可能捕获该查询，
 因此 UI 不把它描述为可靠的直连或 TUN bypass。
 
-上游 DNS、`transparent.mode` 与 `mihomo.store_fake_ip` 位于默认折叠的“高级 Mihomo /
-DNS 设置”。`store_fake_ip` 对新配置和缺少该字段的旧配置默认开启，并生成
+上游 DNS、`transparent.mode`、`transparent.tun_stack` 与 `mihomo.store_fake_ip`
+位于默认折叠的“高级 Mihomo / DNS 设置”。`store_fake_ip` 对新配置和缺少该字段的旧配置默认开启，并生成
 `profile.store-fake-ip: true`；旧 schema-v1 客户端省略该字段时，Control API 必须保留
 现值，不能静默关闭。关闭开关只影响后续运行配置，不会清除已经保存的映射。缓存清理应
 作为独立显式动作，不能与 `fake-ip-filter` 或持久化开关混为一谈。
+
+TUN 协议栈选择器提供 `mixed`（默认、推荐）和 `gvisor`。只有已保存 `system` 时才额外展示
+该选项。编辑中的选择、配置接口返回的已保存值和 overview 回读的运行栈分开显示。
+运行栈未知时显示“运行栈未确认”，旧服务未返回配置字段时禁用选择器且不补写。
+关闭 TUN 会锁定选择器并保留原值。网关必须已确认停止，且没有阻塞配置的 DHCP 恢复阶段，
+才能改栈。保存后由操作者重新启动。字段契约见 [Control API](../control-api.md#tun-协议栈)。
+
+连通性页在 Mihomo 自动恢复失败且 TUN 未关闭时，除“恢复 Mihomo”外提供
+“查看 TUN 协议栈设置”。后者导航到 `/network#tun-stack`，展开并定位到设置，即使
+表单锁定也可以阅读中断提示与恢复步骤。导航不停止网关、不写配置、不执行重试。
+“恢复 Mihomo”仍使用当前已应用的配置。故障本身不能确定协议栈是原因。
 
 Desired 网络配置同时提供 `local_system_proxy.enabled`。文案必须说明 SafeDNS、DNS
 Proxy/内容过滤等已知用途、只覆盖遵循系统代理的 Mac 应用、不替代 TUN、不影响下游设备，
@@ -135,7 +172,7 @@ OpenSurge lease 自动填写 hostname、MAC 与 IPv4；`same_lan` 则列出 miho
 
 设备卡自身提供整设备管理：「编辑身份与路由」复用登记面板并预填现有身份，「删除设备」
 同时清理该设备的私有 Profile。两者都只改本地草稿，仍走同一次“保存设备配置”。设备
-policy 是整文档提交，因此这些入口是操作者修正身份的唯一途径；`out_of_lan_devices`
+policy 的常规编辑是整文档提交；地址变化提示另提供仅更新地址的一次确认入口。`out_of_lan_devices`
 标记的设备只能在这里改地址或删除，界面必须把这条出路说清楚。
 
 设备策略模型、身份暂停与出口失效规则见 [设备策略契约](device-policy-overlays.md)。revision 冲突保留本地草稿；selector API 从设备 ID 与 slot 重建组名，拒绝伪造任意 group。只有与 applied reservation 完全一致且未过期的当前 lease 才提供 DHCP 身份就绪证据。
@@ -148,11 +185,21 @@ policy 是整文档提交，因此这些入口是操作者修正身份的唯一�
 尚无节点也属于正常空状态。候选错误必须显示具体原因并清除旧成功快照，不能回退到旧
 配置启动。
 
-策略页承担完整节点健康中心：`GET /api/v1/proxy-health` 汇总 mihomo `/proxies`，
-`POST /api/v1/proxy-health/tests` 只允许探测当前 snapshot 中的 leaf proxy，并使用固定
-`generate_204` URL 和受限并发调用 mihomo delay API。策略页显示全部节点状态并允许
-Selector 即时切换；设备页仅显示当前出口摘要，打开选择器后才展开候选。该探测是网关
-Mac 上 mihomo 到检测地址的节点可达性，不是下游设备数据面证据。
+策略工作区和 `GET /api/v1/proxy-health` 从 mihomo `/proxies` 读取组成员。
+OpenSurge 核心将过滤后的 `all` 与 `allProviders` 按位置对齐，当前出口的来源由
+`nowProvider` 标记。控制面按来源与原始名称从 `/providers/proxies` 补齐组内订阅节点及其历史。
+旧核心缺少来源时只补齐不存在于顶层且唯一匹配的成员。订阅查询失败时保留顶层记录。
+
+`option_probe_ids` 和组的 `options` 一一对应。订阅成员的 `probe_id` 由来源与完整节点名生成，
+当前出口用 `selected_probe_id` 关联，空标识沿用原名。策略工作区与
+`POST /api/v1/proxy-health/tests` 的 `names` 传标识或原名，保留首尾空格。
+服务端按最新可见快照校验、去重，再选择 `/proxies/{name}/delay` 或
+`/providers/proxies/{provider}/{name}/healthcheck`。请求不能指定路径或检测地址。
+原名优先匹配顶层记录，也兼容唯一订阅成员。拒绝歧义名称和失效标识。
+
+策略页和设备出口选择器可分别检测同名成员，逐项结果按同一标识更新。
+Selector 仍按原名切换，只允许手动选择同一组内首个同名成员。自动组按核心实际出口显示。
+检测结果反映网关 Mac 上 mihomo 到检测地址的可达性。下游设备数据面须另行验证。
 
 运行中与未启动配置的策略页统一使用 `POST /api/v1/policy-workspace`。节点检测
 通过 `Accept: text/event-stream` 请求逐个结果：每个完成的节点发送 `result`，整批

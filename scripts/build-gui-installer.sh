@@ -4,9 +4,14 @@ export COPYFILE_DISABLE=1
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CONFIG="${OPENSURGE_CONFIG:-$ROOT/examples/config.example.yaml}"
-MIHOMO="${OPENSURGE_MIHOMO_BINARY:-$ROOT/bin/mihomo}"
+# A version string does not identify the applied patch. The builder below
+# checks cache provenance and the binary digest before reusing an executable.
+if [[ -n "${OPENSURGE_MIHOMO_BINARY:-}" ]]; then
+  echo "prebuilt mihomo is not accepted; unset OPENSURGE_MIHOMO_BINARY (use OPENSURGE_MIHOMO_CACHE_DIR for a verified build cache)" >&2
+  exit 1
+fi
 DNSMASQ="${OPENSURGE_DNSMASQ_BINARY:-$(command -v dnsmasq || true)}"
-VERSION="${OPENSURGE_VERSION:-0.3.0}"
+VERSION="${OPENSURGE_VERSION:-0.3.6}"
 BUILD_NUMBER="${OPENSURGE_BUILD_NUMBER:-1}"
 RELEASE_TAG="${OPENSURGE_RELEASE_TAG:-v$VERSION}"
 APP_ARCH="${OPENSURGE_APP_ARCH:-$(uname -m)}"
@@ -18,8 +23,10 @@ STAGING="$(mktemp -d "$ARTIFACTS/.build.XXXXXX")"
 trap 'rm -rf "$STAGING"' EXIT
 PAYLOAD="$STAGING/payload"
 PKG_SCRIPTS="$STAGING/pkg-scripts"
-APP_ROOT="$PAYLOAD/Library/Application Support/OpenSurge"
+INSTALL_ROOT="/Library/Application Support/OpenSurge"
+APP_ROOT="$PAYLOAD$INSTALL_ROOT"
 LICENSE_ROOT="$APP_ROOT/share/licenses"
+MIHOMO="$STAGING/mihomo"
 GO_BIN="${GO_BIN:-$(command -v go || true)}"
 NODE_BIN="${NODE_BIN:-$(command -v node || true)}"
 PNPM_BIN="${PNPM_BIN:-$(command -v pnpm || true)}"
@@ -38,8 +45,16 @@ export OPENSURGE_APP_ARCH="$APP_ARCH"
 [[ -x "$NODE_BIN" ]] || { echo "Node.js not found; set NODE_BIN" >&2; exit 1; }
 [[ -x "$PNPM_BIN" ]] || { echo "pnpm not found; set PNPM_BIN" >&2; exit 1; }
 [[ -f "$CONFIG" ]] || { echo "Config not found: $CONFIG" >&2; exit 1; }
-[[ -x "$MIHOMO" ]] || { echo "mihomo binary not found: $MIHOMO" >&2; exit 1; }
 [[ -x "$DNSMASQ" ]] || { echo "dnsmasq binary not found: $DNSMASQ" >&2; exit 1; }
+
+OPENSURGE_MIHOMO_OUTPUT="$MIHOMO" OPENSURGE_MIHOMO_ARCH="$APP_ARCH" \
+  "$ROOT/scripts/build-opensurge-mihomo.sh"
+# Inspect the exact executable that will be copied into the payload. The probe
+# cannot create a TUN or change host routes, even if the builder runs as root.
+# Check provider identity with two local fixtures and a prepared controller.
+cd "$ROOT"
+OMG_PREPARED_MIHOMO_BINARY="$MIHOMO" "$GO_BIN" test ./internal/mihomo \
+  -run '^Test(MacTUNIPv6Config|PreparedProviderIdentity)RealCore$' -count=1
 
 cd "$ROOT/web"
 export PATH="$(dirname "$NODE_BIN"):$PATH"
@@ -49,7 +64,15 @@ cd "$ROOT"
 "$GO_BIN" test ./...
 "$GO_BIN" run ./cmd/opensurge-install-config --source "$CONFIG" --validate-package-source
 mkdir -p "$ROOT/bin"
-GOOS=darwin GOARCH="$GO_ARCH" CGO_ENABLED=0 "$GO_BIN" build -trimpath -o "$ROOT/bin/omg" ./cmd/omg
+GOOS=darwin GOARCH="$GO_ARCH" CGO_ENABLED=0 "$GO_BIN" build -trimpath \
+  -ldflags "-X 'main.defaultConfigPath=$INSTALL_ROOT/config.yaml'" -o "$STAGING/omg" ./cmd/omg
+if [[ "$APP_ARCH" == "$(uname -m)" ]]; then
+  cli_help="$("$STAGING/omg" status -h 2>&1 || true)"
+  grep -Fq "(default \"$INSTALL_ROOT/config.yaml\")" <<<"$cli_help" || {
+    echo "packaged omg must default to the installed gateway config" >&2
+    exit 1
+  }
+fi
 GOOS=darwin GOARCH="$GO_ARCH" CGO_ENABLED=0 "$GO_BIN" build -trimpath -o "$ROOT/bin/opensurge-control" ./cmd/opensurge-control
 GOOS=darwin GOARCH="$GO_ARCH" CGO_ENABLED=0 "$GO_BIN" build -trimpath -o "$ROOT/bin/opensurge-helper" ./cmd/opensurge-helper
 GOOS=darwin GOARCH="$GO_ARCH" CGO_ENABLED=0 "$GO_BIN" build -trimpath -o "$ROOT/bin/opensurge-install-config" ./cmd/opensurge-install-config
@@ -58,10 +81,10 @@ GOOS=darwin GOARCH="$GO_ARCH" CGO_ENABLED=0 "$GO_BIN" build -trimpath -o "$ROOT/
 
 mkdir -p "$APP_ROOT/bin" "$APP_ROOT/share" "$LICENSE_ROOT" "$PAYLOAD/Library/PrivilegedHelperTools" "$PAYLOAD/Applications" "$PKG_SCRIPTS"
 ditto --norsrc --noextattr "$ROOT/packaging/pkg-scripts" "$PKG_SCRIPTS"
-install -m 0755 "$ROOT/bin/omg" "$PKG_SCRIPTS/omg-recovery"
+install -m 0755 "$STAGING/omg" "$PKG_SCRIPTS/omg-recovery"
 install -m 0755 "$MIHOMO" "$APP_ROOT/bin/mihomo"
 install -m 0755 "$DNSMASQ" "$APP_ROOT/bin/dnsmasq"
-install -m 0755 "$ROOT/bin/omg" "$APP_ROOT/bin/omg"
+install -m 0755 "$STAGING/omg" "$APP_ROOT/bin/omg"
 install -m 0755 "$ROOT/bin/opensurge-install-config" "$APP_ROOT/bin/opensurge-install-config"
 install -m 0755 "$ROOT/bin/opensurge-network" "$APP_ROOT/bin/opensurge-network"
 install -m 0755 "$ROOT/bin/opensurge-control" "$APP_ROOT/share/opensurge-control"
@@ -69,6 +92,8 @@ install -m 0755 "$ROOT/bin/opensurge-helper" "$PAYLOAD/Library/PrivilegedHelperT
 install -m 0644 "$CONFIG" "$APP_ROOT/share/config.yaml"
 install -m 0644 "$ROOT/packaging/launchd/com.opensurge.control.plist" "$APP_ROOT/share/com.opensurge.control.plist"
 install -m 0644 "$ROOT/packaging/launchd/com.opensurge.helper.plist" "$APP_ROOT/share/com.opensurge.helper.plist"
+install -m 0755 "$ROOT/scripts/repair-helper.sh" "$APP_ROOT/share/repair-helper.sh"
+install -m 0644 "$ROOT/packaging/pkg-scripts/installer-services.sh" "$APP_ROOT/share/installer-services.sh"
 install -m 0755 "$ROOT/scripts/uninstall-gui.sh" "$APP_ROOT/share/uninstall-gui.sh"
 install -m 0644 "$ROOT/LICENSE" "$LICENSE_ROOT/GPL-3.0.txt"
 install -m 0644 "$ROOT/third_party/licenses/dnsmasq-COPYING" "$LICENSE_ROOT/GPL-2.0.txt"
@@ -102,6 +127,9 @@ if [[ -n "${OPENSURGE_CODESIGN_IDENTITY:-}" ]]; then
   codesign --force --options runtime --timestamp --sign "$OPENSURGE_CODESIGN_IDENTITY" "$PKG_SCRIPTS/omg-recovery" "$APP_ROOT/bin/omg" "$APP_ROOT/bin/opensurge-install-config" "$APP_ROOT/bin/opensurge-network" "$APP_ROOT/share/opensurge-control"
   codesign --force --deep --options runtime --timestamp --sign "$OPENSURGE_CODESIGN_IDENTITY" "$PAYLOAD/Applications/OpenSurge.app"
 fi
+
+# Also carry the signed repair window before the payload is available.
+tar -czf "$PKG_SCRIPTS/repair.tar.gz" -C "$PAYLOAD/Applications/OpenSurge.app/Contents/Helpers" "OpenSurge Repair.app"
 
 PKG_ARGS=(
   --root "$PAYLOAD"

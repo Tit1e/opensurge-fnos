@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import type { LocalRouting, LocalRoutingMode, ProxyHealthEntry } from '../types'
-import { policyDisplayName } from '../policyDisplay'
+import { policyMemberLabel } from '../policyDisplay'
 import { ConnectionRefreshControl } from './ConnectionRefreshControl'
 import type { ConnectionRefreshSuggestion } from './ConnectionRefreshPrompts'
 import { OutletSummary } from './OutletSummary'
@@ -66,7 +66,7 @@ export function LocalRoutingCard({
       const changed = previous?.mode !== updated.mode || (updated.mode === 'global' && previous?.global_group?.selected !== updated.global_group?.selected)
       if (changed) {
         const selection = updated.mode === 'global' && updated.global_group
-          ? policyDisplayName(updated.global_group.selected, healthByName.get(updated.global_group.selected))
+          ? policyMemberLabel(updated.global_group.selected, healthByName.get(updated.global_group.selected_probe_id || updated.global_group.selected))
           : t(modeDetails[updated.mode].label)
         onSuggestConnectionRefresh?.({ key: 'gateway_local', scope: 'gateway_local', subject: t('Mac 本机'), selection })
       }
@@ -94,7 +94,7 @@ export function LocalRoutingCard({
       >{t(modeDetails[mode].label)}</button>)}
     </div>
     {!running && <div className="local-routing-note">{t('启动网关后可以切换本机模式。')}</div>}
-    {running && !routing && !error && <div className="local-routing-note">{t('正在读取本机设置…')}</div>}
+    {running && !routing && !error && <div className="local-routing-note local-routing-loading" role="status"><span className="button-spinner" aria-hidden="true" /><span>{t('正在读取本机设置…')}</span></div>}
     {mode && <div className="local-routing-state" role="status">
       <strong>{t(mode.description)}</strong>
       <small>{t('即时生效，仅影响本机的新连接；局域网访问和下游设备不受影响。')}</small>

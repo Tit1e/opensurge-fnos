@@ -1,13 +1,13 @@
 # OpenSurge for fnOS — 移植设计
 
-> 状态：步骤 1–6 已实施，控制面已同步到上游 **v0.3.0 Verdilion**。
+> 状态：步骤 1–6 已实施，控制面已同步到上游 **v0.3.6 Verdilion**。
 > **先读文末的「实施后的偏差」**——本文有几处设想在真机上被证伪了，那一节是准的。
 >
 > - **普通用户安装** → [FPK-USER-GUIDE.md](FPK-USER-GUIDE.md)（飞牛应用中心 `.fpk`）
 > - **Docker / 开发部署** → [DEPLOY.md](DEPLOY.md)
 >
 > 上游：https://github.com/YTwsy/OpenSurge-for-Mac (GPL-3.0, 默认分支 `master`)
-> 本项目分支：`fnos-port`
+> 本项目分支：`main`
 > Go module：`open-mihomo-gateway`
 
 ## 目标
@@ -242,7 +242,7 @@ scripts/verify-unsigned-gui-installer.sh
 ```
 FROM golang:1.2x AS build      # 编译 opensurge-control + omg，webui/dist 已 embed，不需要 node
 FROM debian:12-slim            # + nftables iproute2 iputils-ping ca-certificates
-                               # + 固定版本 mihomo 二进制（从官方 release 下载，校验 sha256）
+                               # + 固定源码哈希，应用 OpenSurge 三个补丁并交叉编译 Linux Mihomo
 ```
 
 `docker-compose.yml` 要点：
@@ -305,10 +305,7 @@ services:
 解法：给 `controlapi.Options` 加可选的 `BaseURL`（浏览器看到的地址），
 **不填时行为和上游完全一致**，填了才放行非 loopback 绑定，并把它的主机名
 加入 Host 白名单。entrypoint 从 `gateway.lan_ip` 推导 BaseURL。
-后续补充 **`GET /enter`**：在 BaseURL / 局域网模式下校验 Host 后签发
-`opensurge_session` cookie 并跳转控制台（日常入口，不必每次 bootstrap）。
-测试见 `internal/controlapi/baseurl_test.go`。用户文档见
-[FPK-USER-GUIDE.md](FPK-USER-GUIDE.md) 与 [DEPLOY.md](DEPLOY.md)。
+`GET /enter` 保留为兼容跳转，身份认证与密码更改复用上游 LAN 控制器。NAS 没有本机管理窗口，首次凭证仅写入受保护的状态卷。主监听器同时支持局域网和 FN Connect，写操作按实际请求的 Origin 校验，不启动第二个 LAN 监听器。见 `internal/controlapi/fnos_access_test.go`。
 
 ### 2. dnsmasq 必须装进镜像
 

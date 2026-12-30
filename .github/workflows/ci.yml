@@ -21,6 +21,9 @@ jobs:
       - name: Run unit tests
         run: make test
 
+      - name: Check Lab runner without host network access
+        run: make lab-unit-test
+
   web:
     name: Web tests and build
     runs-on: ubuntu-latest
@@ -35,7 +38,7 @@ jobs:
 
   desktop:
     name: Desktop build (${{ matrix.arch }})
-    runs-on: macos-14
+    runs-on: macos-15
     strategy:
       fail-fast: false
       matrix:
@@ -55,9 +58,9 @@ jobs:
       - name: Build production desktop bundle
         env:
           OPENSURGE_APP_ARCH: ${{ matrix.arch }}
-          OPENSURGE_VERSION: 0.3.0
+          OPENSURGE_VERSION: 0.3.6
           OPENSURGE_BUILD_NUMBER: 42
-          OPENSURGE_RELEASE_TAG: v0.3.0
+          OPENSURGE_RELEASE_TAG: v0.3.6
         run: ./scripts/build-desktop-app.sh production
       - name: Verify GUI packaging contracts
         if: matrix.arch == 'arm64'

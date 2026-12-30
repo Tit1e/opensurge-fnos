@@ -16,7 +16,7 @@ cd "${SCRIPT_DIR}"
 APP_NAME="opensurge"
 # 读 manifest 版本，避免脚本与 manifest 漂移
 VERSION="$(grep -E '^version[[:space:]]*=' fnos/manifest | head -1 | sed 's/.*=[[:space:]]*//' | tr -d '[:space:]')"
-VERSION="${VERSION:-0.1.1}"
+: "${VERSION:?missing fnos/manifest version}"
 
 TARGET="${1:-all}"
 case "${TARGET}" in
@@ -167,7 +167,7 @@ echo "  Version: ${VERSION}"
 echo "  Checksum (app.tgz): ${CHECKSUM}"
 echo ""
 echo "Installation:"
-echo "  1. 先在飞牛商店卸载旧版 OpenSurge（同名会缓存旧图标）"
+echo "  1. 升级前备份 config 和 state，确认 NAS 已有对应版本镜像或可拉取镜像"
 echo "  2. 上传新包:${BUILT}"
 echo "     x86 = Intel/AMD, arm = ARM64"
 echo "  3. 本地安装（请确认文件名含版本 ${VERSION}）"

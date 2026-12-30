@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -23,23 +24,25 @@ import (
 )
 
 type desktopHost struct {
-	app           *application.App
-	main          *application.WebviewWindow
-	settings      *application.WebviewWindow
-	client        *controlclient.Client
-	mu            sync.Mutex
-	language      string
-	popup         *application.WebviewWindow
-	tray          *application.SystemTray
-	status        *menustatus.Monitor
-	activity      *trayactivity.Monitor
-	services      *servicelife.Coordinator
-	quitBusy      atomic.Bool
-	quitting      atomic.Bool
-	login         *loginitem.Manager
-	updates       *updates.Checker
-	loginSettings func() error
-	uninstaller   *uninstall.Manager
+	app             *application.App
+	main            *application.WebviewWindow
+	settings        *application.WebviewWindow
+	client          *controlclient.Client
+	mu              sync.Mutex
+	language        string
+	popup           *application.WebviewWindow
+	trayMore        *application.WebviewWindow
+	tray            *application.SystemTray
+	status          *menustatus.Monitor
+	activity        *trayactivity.Monitor
+	services        *servicelife.Coordinator
+	repairAvailable bool
+	quitBusy        atomic.Bool
+	quitting        atomic.Bool
+	login           *loginitem.Manager
+	updates         *updates.Checker
+	loginSettings   func() error
+	uninstaller     *uninstall.Manager
 }
 
 func (h *desktopHost) show(path string) {
@@ -83,9 +86,14 @@ func (h *desktopHost) actions() *desktopactions.Actions {
 			}
 			return nil
 		},
-		SaveRecovery:          h.saveRecovery,
-		SetLanguage:           h.setLanguage,
-		SetTrayAppearance:     func(theme string) { native.SetAppearance(h.popup, theme) },
+		SaveRecovery: h.saveRecovery,
+		SaveDNSFile:  h.saveDNSFile,
+		SetLanguage:  h.setLanguage,
+		SetTrayAppearance: func(theme string) {
+			native.SetAppearance(h.popup, theme)
+			native.SetAppearance(h.trayMore, theme)
+		},
+		ToggleTrayMenu:        func() { native.ToggleTrayMenu(h.popup, h.trayMore) },
 		SetSettingsAppearance: func(theme string) { native.SetAppearance(h.settings, theme) },
 		ShowSettings:          h.showSettings,
 		ShowMain:              h.show,
@@ -123,6 +131,16 @@ func (h *desktopHost) actions() *desktopactions.Actions {
 	}
 }
 
+// Export uses the same native save panel as recovery cards. No renderer path
+// is accepted; the user chooses the destination in the macOS dialog.
+func (h *desktopHost) saveDNSFile(name, text string) (bool, error) {
+	filename, err := h.app.Dialog.SaveFile().SetFilename(name).AddFilter("YAML", "*.yaml").AttachToWindow(h.main).PromptForSingleSelection()
+	if err != nil || filename == "" {
+		return false, err
+	}
+	return true, os.WriteFile(filename, []byte(text), 0600)
+}
+
 func (h *desktopHost) saveRecovery(ctx context.Context) (bool, error) {
 	readContext, cancel := context.WithTimeout(ctx, 10*time.Second)
 	data, err := h.client.Read(readContext, "/api/v1/recovery/card?download=1", 1<<20)
@@ -152,6 +170,9 @@ func (h *desktopHost) setLanguage(language string) {
 	if h.popup != nil {
 		native.SetLanguage(h.popup, language == "en")
 	}
+	if h.trayMore != nil {
+		native.SetLanguage(h.trayMore, language == "en")
+	}
 	if h.settings != nil {
 		native.SetLanguage(h.settings, language == "en")
 		title := "OpenSurge 设置"
@@ -161,6 +182,17 @@ func (h *desktopHost) setLanguage(language string) {
 		h.settings.SetTitle(title)
 	}
 	h.setMenu(language == "en")
+}
+
+// Only the installed host can open the bundled repair window. No web request
+// can select a program, request elevation or supply arguments.
+func (h *desktopHost) showInstallationRepair() {
+	if !h.repairAvailable || h.quitBusy.Load() || h.quitting.Load() {
+		return
+	}
+	if err := exec.Command("/usr/bin/open", "/Applications/OpenSurge.app/Contents/Helpers/OpenSurge Repair.app").Run(); err != nil {
+		h.app.Dialog.Error().SetTitle("OpenSurge").SetMessage(h.text("无法打开修复工具，请重新运行官方安装包。", "Cannot open Installation Repair. Run the official installer again.")).Show()
+	}
 }
 
 func (h *desktopHost) setMenu(english bool) {
@@ -174,6 +206,9 @@ func (h *desktopHost) setMenu(english bool) {
 	appMenu := menu.AddSubmenu("OpenSurge")
 	appMenu.Add(t("关于 OpenSurge", "About OpenSurge")).SetRole(application.About)
 	appMenu.Add(t("设置…", "Settings…")).SetAccelerator("CmdOrCtrl+,").OnClick(func(*application.Context) { h.showSettings() })
+	if h.repairAvailable {
+		appMenu.Add(t("安装诊断与修复…", "Installation Repair…")).OnClick(func(*application.Context) { go h.showInstallationRepair() })
+	}
 	appMenu.Add(t("检查更新…", "Check for Updates…")).OnClick(func(*application.Context) {
 		h.showSettings()
 		go h.updates.Check(context.Background())

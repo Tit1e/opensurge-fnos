@@ -19,6 +19,7 @@ import (
 	"open-mihomo-gateway/internal/config"
 	"open-mihomo-gateway/internal/device"
 	"open-mihomo-gateway/internal/doctor"
+	"open-mihomo-gateway/internal/gateway"
 	"open-mihomo-gateway/internal/macosnetwork"
 	"open-mihomo-gateway/internal/mihomo"
 	"open-mihomo-gateway/internal/runtime"
@@ -445,6 +446,7 @@ func TestNetworkInterfacesReturnsSelectableMacInterfaces(t *testing.T) {
 
 func TestNetworkDefaultsUseCurrentDefaultNetworkForSameLANModes(t *testing.T) {
 	server := newTestServer(t)
+	servers := []string{"192.168.1.9", "2606:4700:4700::1111"}
 	server.discoverDefault = func(context.Context) (macosnetwork.Snapshot, error) {
 		return macosnetwork.Snapshot{
 			NetworkService: "USB LAN",
@@ -453,7 +455,7 @@ func TestNetworkDefaultsUseCurrentDefaultNetworkForSameLANModes(t *testing.T) {
 			IPv4:           "192.168.1.190",
 			SubnetMask:     "255.255.255.0",
 			Router:         "192.168.1.1",
-			DNS:            []string{"192.168.1.1"},
+			DNS:            servers,
 		}, nil
 	}
 
@@ -465,10 +467,15 @@ func TestNetworkDefaultsUseCurrentDefaultNetworkForSameLANModes(t *testing.T) {
 	if err := json.Unmarshal(response.Body.Bytes(), &takeover); err != nil {
 		t.Fatal(err)
 	}
-	if takeover.GatewayIPv4 != "192.168.1.190" || takeover.Snapshot.Interface != "en7" || takeover.DHCPRangeStart != "192.168.1.100" || takeover.DHCPRangeEnd != "192.168.1.189" || takeover.BypassGateway != "192.168.1.1" || !reflect.DeepEqual(takeover.BypassDNS, []string{"192.168.1.1"}) || len(takeover.Blockers) != 0 {
+	if takeover.GatewayIPv4 != "192.168.1.190" || takeover.Snapshot.Interface != "en7" || takeover.DHCPRangeStart != "192.168.1.100" || takeover.DHCPRangeEnd != "192.168.1.189" || takeover.BypassGateway != "192.168.1.1" || !reflect.DeepEqual(takeover.BypassDNS, servers[:1]) || !reflect.DeepEqual(takeover.Snapshot.DNS, servers) || len(takeover.Blockers) != 0 {
 		t.Fatalf("takeover defaults = %#v", takeover)
 	}
 
+	servers = servers[1:]
+	response = performAuthorized(server, http.MethodGet, "/api/v1/network/defaults?mode=same_wifi_dhcp", nil)
+	if err := json.Unmarshal(response.Body.Bytes(), &takeover); err != nil || !reflect.DeepEqual(takeover.BypassDNS, []string{"192.168.1.1"}) || !reflect.DeepEqual(takeover.Snapshot.DNS, servers) {
+		t.Fatalf("IPv6-only fallback = %#v, err=%v", takeover, err)
+	}
 	response = performAuthorized(server, http.MethodGet, "/api/v1/network/defaults?mode=same_lan", nil)
 	if response.Code != http.StatusOK {
 		t.Fatalf("same-LAN defaults status=%d body=%s", response.Code, response.Body.String())
@@ -692,8 +699,8 @@ func TestApplyStaticWarnsWhenMacStillUsesDHCP(t *testing.T) {
 		t.Fatalf("manual setup was not attempted: %#v", network.manual)
 	}
 	state, _ := server.store.Recovery()
-	if state.Stage != RecoveryPrepared {
-		t.Fatalf("unverified fixed IPv4 advanced recovery to %s", state.Stage)
+	if state.Stage != RecoveryApplyingStatic {
+		t.Fatalf("unverified fixed IPv4 lost the pending transition: %s", state.Stage)
 	}
 }
 
@@ -1742,7 +1749,7 @@ func TestGatewayReloadPreservesActiveTakeoverStage(t *testing.T) {
 
 func TestGatewayStartUsesAuthoritativeWorkspaceWithoutPolicyVisit(t *testing.T) {
 	server := newTestServer(t)
-	if err := server.store.SaveRecovery(RecoveryState{Stage: RecoveryRouterDHCPDisabledConfirmed, Required: true}); err != nil {
+	if err := server.store.SaveRecovery(RecoveryState{Stage: RecoveryRouterDHCPDisabledConfirmed, Required: true, NetworkSnapshot: &macosnetwork.Snapshot{NetworkService: "Wi-Fi", Interface: "en0"}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := server.store.SaveProfileOverlay([]byte(policyWorkspaceOverlayFixture)); err != nil {
@@ -1773,7 +1780,7 @@ func TestGatewayStartUsesAuthoritativeWorkspaceWithoutPolicyVisit(t *testing.T) 
 
 func TestGatewayStartRejectsSnapshotCapturedWhileAlreadyRunning(t *testing.T) {
 	server := newTestServer(t)
-	if err := server.store.SaveRecovery(RecoveryState{Stage: RecoveryRouterDHCPDisabledConfirmed, Required: true}); err != nil {
+	if err := server.store.SaveRecovery(RecoveryState{Stage: RecoveryRouterDHCPDisabledConfirmed, Required: true, NetworkSnapshot: &macosnetwork.Snapshot{NetworkService: "Wi-Fi", Interface: "en0"}}); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := config.LoadRuntime(server.configPath)
@@ -1880,7 +1887,7 @@ func TestGatewayRestartMihomoRejectsPreviousBootRuntime(t *testing.T) {
 
 func TestGatewayStopAcceptsSkippedClientValidation(t *testing.T) {
 	server := newTestServer(t)
-	if err := server.store.SaveRecovery(RecoveryState{Stage: RecoveryClientValidationSkipped, ClientValidationSkipped: true, Required: true}); err != nil {
+	if err := server.store.SaveRecovery(RecoveryState{Stage: RecoveryClientValidationSkipped, ClientValidationSkipped: true, Required: true, NetworkSnapshot: &macosnetwork.Snapshot{NetworkService: "Wi-Fi", Interface: "en0"}}); err != nil {
 		t.Fatal(err)
 	}
 	request := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:61767/api/v1/gateway/stop", nil)
@@ -1917,7 +1924,7 @@ func TestGatewayReloadStopFailurePreservesActiveTakeoverStage(t *testing.T) {
 	}
 	server.runner = actionRunnerFunc(func(_ context.Context, _, _ string) error {
 		_ = runtime.RemoveState(paths.StateFile)
-		return errors.New("reload stop failed: pf unload failed")
+		return &gateway.ReloadError{Phase: gateway.ReloadStop, Err: errors.New("pf unload failed")}
 	})
 	request := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:61767/api/v1/gateway/reload", nil)
 	request.Host = "127.0.0.1:61767"
@@ -2027,6 +2034,57 @@ func TestControlConfigRoundTripsFakeIPPersistence(t *testing.T) {
 	}
 	if updated.Mihomo.StoreFakeIP {
 		t.Fatal("fake-IP persistence remained enabled after control config update")
+	}
+}
+
+func TestControlConfigSnifferPreference(t *testing.T) {
+	dir := t.TempDir()
+	cfg := config.Default()
+	cfg.Runtime.Dir = filepath.Join(dir, "runtime")
+	cfg.Mihomo.Config = filepath.Join(cfg.Runtime.Dir, "mihomo.yaml")
+	path := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(path, []byte(config.Render(cfg)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	initial := controlConfigFrom(cfg, fileDigest(path))
+	if initial.Mihomo.SnifferEnabled == nil || *initial.Mihomo.SnifferEnabled {
+		t.Fatal("API must explicitly expose sniffer disabled by default")
+	}
+	for _, step := range []struct {
+		name    string
+		enabled bool
+		omit    bool
+	}{
+		{"enable", true, false},
+		{"legacy client preserves enabled", true, true},
+		{"disable", false, false},
+		{"legacy client preserves disabled", false, true},
+	} {
+		t.Run(step.name, func(t *testing.T) {
+			input := controlConfigFrom(cfg, fileDigest(path))
+			input.Mihomo.SnifferEnabled = &step.enabled
+			if step.omit {
+				input.Mihomo.SnifferEnabled = nil
+			}
+			payload, err := json.Marshal(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := applyControlConfig(path, input.Revision, payload); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err = config.Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Mihomo.SnifferEnabled != step.enabled {
+				t.Fatalf("sniffer enabled = %t, want %t", cfg.Mihomo.SnifferEnabled, step.enabled)
+			}
+			output := controlConfigFrom(cfg, fileDigest(path))
+			if output.Mihomo.SnifferEnabled == nil || *output.Mihomo.SnifferEnabled != step.enabled {
+				t.Fatalf("API did not read back saved sniffer preference: %+v", output.Mihomo)
+			}
+		})
 	}
 }
 
@@ -2301,6 +2359,52 @@ func TestClientAcceptanceRequiresLeaseDNSAndTUNEvidence(t *testing.T) {
 	response = performAuthorized(server, http.MethodPost, "/api/v1/recovery/client-validated", []byte(`{"client_ipv4":"192.168.1.121","gateway_dns_confirmed":true,"no_explicit_proxy_confirmed":true,"ipv6_bypass_warning_confirmed":false}`))
 	if response.Code != http.StatusUnprocessableEntity || !strings.Contains(response.Body.String(), "ipv6_warning_unacknowledged") {
 		t.Fatalf("unacknowledged competing IPv6 status=%d body=%s", response.Code, response.Body.String())
+	}
+}
+
+func TestClientAcceptanceMatchesLeaseAndSourcePerRecord(t *testing.T) {
+	server := newTestServer(t)
+	cfg, err := config.LoadRuntime(server.configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := runtime.NewPaths(cfg)
+	if err := os.MkdirAll(paths.LogDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(path, data string) {
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(paths.LeaseFile, fmt.Sprintf("%d aa:bb:cc:dd:ee:ff 192.168.1.12 phone *\n", time.Now().Add(time.Hour).Unix()))
+	ack := "Dec  7 14:01:05 dnsmasq-dhcp[500]: DHCPACK(en0) 192.168.1.12 AA:BB:CC:DD:EE:FF phone\n"
+	query := "Dec  7 14:01:06 dnsmasq[500]: query[AAAA] example.org from 192.168.1.12\n"
+	flow := `time="2026-12-07T14:01:07+08:00" level=info msg="[UDP] 192.168.1.12:53123 --> example.org:443 match Match using Main[Node]"`
+	for _, tt := range []struct {
+		name, dns, traffic string
+		want               int
+	}{
+		{"other address", strings.ReplaceAll(ack+query, ".12", ".121"), flow, 422},
+		{"other MAC", strings.Replace(ack, ":FF", ":00", 1) + query, flow, 422},
+		{"other query", ack + strings.Replace(query, ".12", ".121", 1), flow, 422},
+		{"other source", ack + query, strings.Replace(flow, ".12:", ".121:", 1), 422},
+		{"destination", ack + query, "[TCP] 192.168.1.155:5555 --> 192.168.1.12:80 using DIRECT", 422},
+		{"diagnostic", ack + query, "[TCP] dial failed from 192.168.1.12:443", 422},
+		{"matching", ack + query, flow, 200},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			write(paths.DNSMasqLog, tt.dns)
+			write(paths.MihomoLog, tt.traffic)
+			if err := server.store.SaveRecovery(RecoveryState{Stage: RecoveryGatewayActive, Required: true}); err != nil {
+				t.Fatal(err)
+			}
+			r := performAuthorized(server, http.MethodPost, "/api/v1/recovery/client-validated", []byte(`{"client_ipv4":"192.168.1.12","gateway_dns_confirmed":true,"no_explicit_proxy_confirmed":true}`))
+			state, _ := server.store.Recovery()
+			if r.Code != tt.want || (tt.want == 422 && state.Stage != RecoveryGatewayActive) {
+				t.Fatalf("got %d %s, stage %s", r.Code, r.Body, state.Stage)
+			}
+		})
 	}
 }
 
@@ -2688,6 +2792,8 @@ runtime:
 	if err != nil {
 		t.Fatal(err)
 	}
+	server.dnsPreviewConfig = testDNSPreviewConfig
+	server.checkListeners = func(context.Context, config.Config) error { return nil }
 	server.sessions["expired"] = time.Now().Add(-time.Minute)
 	return server, network
 }
@@ -2711,7 +2817,16 @@ func newReadyMihomoTestServer(t *testing.T) *httptest.Server {
 	return server
 }
 
+func testDNSPreviewConfig(_ context.Context, cfg config.Config) config.Config {
+	cfg.LocalSystemDNS.PreviewSnapshot = func() ([]string, []string, error) { return []string{"192.168.1.1"}, nil, nil }
+	return cfg
+}
+
 type fakeRunner struct{}
+
+func (fakeRunner) PreviewCustomDNS(ctx context.Context, path string, input PolicyWorkspaceInput) (CustomDNSPreview, error) {
+	return previewCustomDNSWith(ctx, path, input, testDNSPreviewConfig)
+}
 
 func (fakeRunner) Run(_ context.Context, _, _ string) error { return nil }
 func (fakeRunner) StartPolicyWorkspace(_ context.Context, _ string, _ PolicyWorkspaceInput) error {
@@ -2846,4 +2961,126 @@ func performAuthorized(server *Server, method, path string, body []byte) *httpte
 	response := httptest.NewRecorder()
 	server.Handler().ServeHTTP(response, request)
 	return response
+}
+
+func TestControlConfigTUNStack(t *testing.T) {
+	server := newTestServer(t)
+	read := func(want string) ControlConfig {
+		t.Helper()
+		response := performAuthorized(server, http.MethodGet, "/api/v1/config", nil)
+		var current ControlConfig
+		if err := json.Unmarshal(response.Body.Bytes(), &current); err != nil {
+			t.Fatal(err)
+		}
+		if stack := current.Transparent.TUNStack; stack == nil || *stack != want {
+			t.Fatalf("GET should report %q, got %s", want, response.Body)
+		}
+		return current
+	}
+	put := func(current ControlConfig, want int) {
+		t.Helper()
+		body, err := json.Marshal(current)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodPut, "http://127.0.0.1:61767/api/v1/config", bytes.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+server.token)
+		req.Header.Set("If-Match", current.Revision)
+		response := httptest.NewRecorder()
+		server.Handler().ServeHTTP(response, req)
+		if response.Code != want {
+			t.Fatalf("PUT got %d, want %d: %s", response.Code, want, response.Body)
+		}
+	}
+	current := read("mixed")
+	for _, stack := range []string{"gvisor", "mixed", "system"} {
+		current.Transparent.TUNStack = &stack
+		put(current, http.StatusOK)
+		current = read(stack)
+		current.Transparent.TUNStack = nil // older clients save unrelated fields
+		current.Mihomo.SnifferEnabled = nil
+		put(current, http.StatusOK)
+		current = read(stack)
+	}
+	for _, bad := range []string{"", "unknown"} {
+		current.Transparent.TUNStack = &bad
+		put(current, http.StatusUnprocessableEntity)
+		current = read("system")
+	}
+	stack := "gvisor"
+	current.Transparent.TUNStack = &stack
+	if err := server.store.SaveRecovery(RecoveryState{Stage: RecoveryGatewayStopped, Required: true}); err != nil {
+		t.Fatal(err)
+	}
+	put(current, http.StatusConflict)
+	if err := server.store.SaveRecovery(RecoveryState{Stage: RecoveryIdle}); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.LoadRuntime(server.configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := runtime.NewPaths(cfg)
+	if err := runtime.Ensure(paths); err != nil {
+		t.Fatal(err)
+	}
+	if err := runtime.SaveState(paths.StateFile, runtime.State{StartedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	put(current, http.StatusConflict) // dead core with residual gateway state
+	read("system")
+}
+
+func TestControlConfigMacTUNIPv6PreservesLegacySaves(t *testing.T) {
+	cfg := config.Default()
+	cfg.Transparent.Mode = config.TransparentModeTUN
+	cfg.Runtime.Dir = t.TempDir()
+	cfg.Mihomo.Config = filepath.Join(cfg.Runtime.Dir, "mihomo.yaml")
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte(config.Render(cfg)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	off, on := false, true
+	for _, value := range []*bool{&off, nil, &on} {
+		current, err := config.Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		input := controlConfigFrom(current, fileDigest(path))
+		if input.Transparent.MacTUNIPv6 == nil {
+			t.Fatal("GET must include the preference")
+		}
+		input.Transparent.MacTUNIPv6 = value
+		payload, err := json.Marshal(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := applyControlConfig(path, input.Revision, payload); err != nil {
+			t.Fatal(err)
+		}
+		updated, err := config.Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := current.Transparent.MacTUNIPv6
+		if value != nil {
+			want = *value
+		}
+		if updated.Transparent.MacTUNIPv6 != want {
+			t.Fatal("preference lost", updated.Transparent)
+		}
+		if updated.DNS.IPv6 != current.DNS.IPv6 || updated.Transparent.TUNIPv6 != current.Transparent.TUNIPv6 {
+			t.Fatal("changed other IPv6 controls")
+		}
+	}
+}
+
+func TestTakeoverRejectsOccupiedListenersBeforeNetworkChanges(t *testing.T) {
+	s, n := newTestServerWithNetwork(t)
+	s.checkListeners = func(context.Context, config.Config) error { return fmt.Errorf("mixed tcp :7890 already in use") }
+	res := performAuthorized(s, http.MethodPost, "/api/v1/recovery/prepare", nil)
+	state, _ := s.store.Recovery()
+	if res.Code != 422 || !strings.Contains(res.Body.String(), ":7890") || state.Required || n.manual.IPv4 != "" {
+		t.Fatalf("status=%d body=%s recovery=%+v", res.Code, res.Body, state)
+	}
 }

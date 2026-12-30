@@ -74,8 +74,8 @@ func TestBaseURLSeparatesListenAddressFromBrowserOrigin(t *testing.T) {
 	}
 }
 
-// /enter 在 LAN 模式（BaseURL 已设）下直接签发 session，让浏览器直连 IP:端口可用。
-func TestEnterIssuesSessionWhenBaseURLSet(t *testing.T) {
+// 兼容旧入口，但不能跳过登录。
+func TestEnterRedirectsWithoutSession(t *testing.T) {
 	dir := t.TempDir()
 	server, err := New(Options{
 		ConfigPath: filepath.Join(dir, "config.yaml"),
@@ -99,8 +99,8 @@ func TestEnterIssuesSessionWhenBaseURLSet(t *testing.T) {
 		t.Fatalf("Location = %q, want /dashboard", loc)
 	}
 	cookies := recorder.Result().Cookies()
-	if len(cookies) == 0 || cookies[0].Name != "opensurge_session" || cookies[0].Value == "" {
-		t.Fatalf("missing session cookie: %v", cookies)
+	if len(cookies) != 0 {
+		t.Fatalf("unexpected session cookie: %v", cookies)
 	}
 }
 
@@ -284,8 +284,8 @@ func TestFnOSConnectHostAllowed(t *testing.T) {
 			t.Fatalf("host %q status = %d, want 302", host, recorder.Code)
 		}
 		cookies := recorder.Result().Cookies()
-		if len(cookies) == 0 || !cookies[0].Secure {
-			t.Fatalf("host %q cookie Secure not set for HTTPS FN Connect: %v", host, cookies)
+		if len(cookies) != 0 {
+			t.Fatalf("host %q issued unauthenticated FN Connect cookie: %v", host, cookies)
 		}
 	}
 

@@ -16,10 +16,10 @@
 >
 > This branch ports the OpenSurge Go control plane to **fnOS (Debian 12 based)**,
 > running as a **bypass-router gateway**. The control plane is synced to upstream
-> **v0.3.0 Verdilion** (device workbench, connections page, policy workspace,
+> **v0.3.6 Verdilion** (device workbench, connections page, policy workspace,
 > Tailscale outbound, source snapshot export). Delivery:
 >
-> - Docker image `ghcr.io/funchs/opensurge-fnos:v0.1.1` (`linux/amd64` + `linux/arm64`)
+> - Docker image `ghcr.io/tit1e/opensurge-fnos:v0.3.6` (`linux/amd64` + `linux/arm64`)
 > - Optional **fnOS App Center `.fpk`** package (recommended for end users)
 >
 > | Audience | Doc |
@@ -28,7 +28,7 @@
 > | Docker Compose / SSH | [DEPLOY.md](docs/fnos-port/DEPLOY.md) |
 > | Port design | [DESIGN.md](docs/fnos-port/DESIGN.md) |
 >
-> Web GUI (LAN): `http://<NAS-IP>:61767/enter` — use `/enter` to establish a session.
+> Web GUI (LAN): `http://<NAS-IP>:61767/enter` — sign in with the initial credential from `state/store/initial-password` and change it in Quick Settings. Build or preload the matching image before installation.
 > After a NAS/container reboot the bypass gateway restores itself from the last
 > GUI start/stop intent; you do not need to press Start again.
 >

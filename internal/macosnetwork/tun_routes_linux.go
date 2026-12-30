@@ -21,7 +21,7 @@ func LookupRoute(ctx context.Context, destination string) (RouteSelection, error
 	return route, nil
 }
 
-func VerifyMacTUNRoutes(ctx context.Context, device string) error {
+func VerifyMacTUNRoutes(ctx context.Context, device string, _ bool) error {
 	if device == "" {
 		return fmt.Errorf("TUN device is missing")
 	}

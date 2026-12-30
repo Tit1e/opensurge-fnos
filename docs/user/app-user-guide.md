@@ -47,6 +47,105 @@ Prerelease builds display their complete `rc.N` version. They are not offered an
 older stable release, while the stable release with the same base version is
 still detected when it becomes available.
 
+### Upgrade or reinstall after interrupted recovery
+
+If OpenSurge serves DHCP, plan for client connectivity before stopping the
+gateway in **Network Settings**. Run the v0.3.5 installer directly, including
+after a keep-data uninstall. Recovery records remain available. The gateway
+stays stopped after installation. Resume recovery in **Network Settings**.
+
+If a static IPv4 change was interrupted or an older version left a prepared
+record, check that you are on the original network before retrying. For damaged
+or incomplete records, manually check router DHCP, Mac IPv4 and DNS. Make sure
+other devices have DHCP or static addresses before archiving on the Mac.
+Archiving copies the original records to
+`~/Library/Application Support/OpenSurge/recovery-archive-*` and ends the
+workflow without changing settings or verifying client connectivity.
+
+### Installation Repair
+
+Starting with v0.3.5, the installer tries to open a repair window in the current
+desktop session if an installation script fails. You can also choose **OpenSurge →
+Installation Repair…** in the installed app, even when its main window is offline.
+
+- The tool tries to restore the user service automatically when the system service
+  is ready and the local port is free.
+- If the system service needs repair, choose **Authorize Repair…** and confirm in
+  macOS. You can cancel and retry later.
+- For disabled services, select **Enable & Repair…** and confirm the services
+  listed. This works before the app is installed, even if Login Items & Extensions
+  has no switch. Only the system service requires administrator approval.
+  Repair checks each result. If a service stays disabled, select **Open Settings**
+  to review background activity. If the switch is missing or the Mac is managed,
+  copy the report and contact your administrator.
+- If port 61767 is busy, quit the other app using it and check again. If you
+  cannot identify that app, ask for help before closing anything.
+- Select **Copy Report** to paste diagnostics into a GitHub issue, or use the
+  adjacent save button. Reports contain versions, service states and exit codes.
+  No configuration, network addresses or credentials are included. Nothing is uploaded.
+
+After a failed installation, close the installer window. Once the services are
+enabled, select **Reopen Package…** and choose the original OpenSurge for Mac
+`.pkg` to finish installation. You can also double-click the original package.
+Keep your configuration. If the repair window does not appear and your
+installed version has no repair menu, use the installer log below.
+
+### Check the installer log
+
+Open Installer's log from the Window menu and search for `OpenSurge`,
+`upgrade-check` and `upgrade-stop`. Keep any error lines and exit codes for
+`com.opensurge.helper` (system service) or `com.opensurge.control` (user service).
+If the log says `is disabled`, use **Enable & Repair…** as described above, or
+review background activity in **System Settings → General → Login Items & Extensions**.
+The installer never enables a disabled service without your consent.
+
+Redact usernames, network addresses and credentials before sharing. Keep the
+runtime records and recovery card.
+
+## Manage from another LAN device
+
+LAN management is off by default. In a build that includes this feature, open
+**App Settings & Updates → LAN management** on the Mac:
+
+1. Turn on **Allow LAN management** and select the Mac IPv4 address on the LAN
+   shared with your phone or other device.
+2. Set and confirm a management password of 12–128 characters; spaces are allowed.
+   The default port is `61768`. Change it under **Advanced settings** if occupied.
+3. Select **Save and enable**. Once the status says **Listening**, copy the URL or
+   scan its QR code from a device on the same subnet.
+4. Enter the management password in that device's browser to open the shared
+   control panel. The QR contains only the URL; it never carries a password or logs you in.
+
+When **Quick access** is shown, devices using OpenSurge gateway DNS can open
+`http://open.surge`. The browser redirects to the current IP management URL;
+there is no port to type, and signing in is still required. The IP URL and QR code
+remain available. After upgrading, apply or restart the gateway once to generate
+the DNS forwarding configuration. If the shortcut is unavailable, check port 80
+on the Mac and update the Helper, then save LAN settings again. Use the IP URL
+when the gateway is stopped or the device uses external encrypted DNS or the
+engine DNS directly. Alternatively, map `open.surge` to the selected Mac management
+IPv4 in your router DNS.
+
+The endpoint uses HTTP, without transport encryption for passwords or sessions.
+Enable it only on a trusted LAN. This version supports private IPv4 addresses;
+IPv6 management URLs, HTTPS and public access are not provided. The browser can
+manage status, sources, devices, policies and networking. Finder actions, copying
+Mac file paths and exporting local copies remain available only on the Mac.
+
+In a remote browser, expand quick settings at the bottom of the sidebar for
+**Change management password** and **Sign out**. These actions are hidden on the
+gateway Mac. Changing the password requires the current password and signs out every LAN browser. If you
+forget it, use **Reset management password** in the Mac settings. Sessions require
+a new login after 12 idle hours or a Control Service restart. Authentication loss
+never automatically replays an earlier network operation.
+
+An interface, IPv4 or prefix change pauses access. Select and save the address
+again on the Mac; an old QR may no longer work. Remote operations such as restoring
+DHCP can disconnect your browser, so check the actual result on the Mac. Turning
+off and saving **Allow LAN management** releases the port and signs out all LAN
+sessions. Quitting only the desktop app leaves the Control Service and enabled LAN
+entry running. Stopping the gateway does not close this management entry.
+
 ## First-time setup
 
 ### 1. Prepare the proxy configuration
@@ -98,6 +197,20 @@ preview on Sources to compare the raw source, overlay changes, effective source,
 and final mihomo config. Refreshing a subscription only creates a new draft and
 never changes the running gateway automatically.
 
+**DNS references and sources** in the final-config preview lists resolver
+targets, binding results and their provenance. Confirmed references from node
+resolution to the subscription's own DNS are bound to the current core without
+enabling the global overlay. While the gateway is stopped, the prepared core
+opens a private loopback DNS listener only when that dependency exists, and
+checks both TCP and UDP readiness. This does not start the gateway or change
+system DNS. Independent local and external resolvers retain their targets.
+Follow specific diagnostics for ambiguous references, cycles or missing original
+listener metadata; another proxy client's running DNS is not compatibility
+evidence. Preview is configuration inference; node tests and the relevant
+network gates establish runtime behavior. Supported forms and explicit service
+declarations are described in the
+[DNS reference contract](../agent-wiki/sources/decisions/mihomo-profile-overlay.md#dns-reference-composition-and-binding).
+
 Each imported-source card shows the local snapshot managed by OpenSurge. You
 can copy its full path or select **Finder 中显示** (Show in Finder) to reveal
 the file. Do not edit the managed snapshot because its digest, history, and
@@ -106,6 +219,14 @@ OpenSurge writes a separate `0600` YAML file under
 `~/Library/Application Support/OpenSurge/exports/`, then opens Finder with the
 new file selected. Refreshing the source does not overwrite exported copies,
 and an edited copy must be imported as a local file before it becomes a draft.
+
+To remove an unused configuration, click **Delete source** on its card and
+confirm. This removes the library record, all its snapshot history, and its saved
+subscription URL. Original YAML files, exported copies, and global extensions
+are kept. The action also works if you already removed the snapshot in Finder.
+Apply another source before deleting one that is running or selected for the
+next startup, including a selected historical version. Deletion does not reload
+the gateway, and you can import the source again later.
 
 ### 2. Choose a network mode
 
@@ -123,8 +244,25 @@ upstream DNS. Keep **mihomo TUN** enabled for transparent proxying. Per-device
 policies are enabled by default; register devices and choose their egress on the
 Devices page. Select **保存网络配置** (Save network configuration) to save network settings.
 
+Keep **TUN stack** in **Advanced Mihomo / DNS settings** at the default
+`mixed` for normal use. If Mihomo recovery repeatedly fails, you can
+[switch the TUN stack manually](#switch-the-tun-stack-manually) to troubleshoot.
+
+**Sniffer (domain detection)** is in **Advanced Mihomo / DNS settings** and is
+off by default. If an app uses external encrypted DNS or cached real IPs and
+its connections lack the domain mapping needed by domain rules, stop the
+gateway, turn on **Enable Sniffer**, save, and start the gateway again. It
+extracts domains from HTTP Host and TLS/QUIC handshakes for rule matching while
+keeping the original destination IP and device-policy precedence. Connections
+using gateway fake-IP DNS normally already have a domain mapping. Sniffing
+cannot reliably recover the real domain hidden by ECH or identify traffic with
+no recognizable domain. The Connections page displays detected domains; inspect
+**Sniffed domain** and **Destination address / port** to check the result.
+OpenSurge owns this switch; imported `sniffer` settings do not override it.
+
 All three topologies expose the two experimental IPv6 settings. **IPv6 DNS
-queries** controls AAAA answers, while **Downstream IPv6 takeover** establishes
+queries** controls upstream and Fake-IP AAAA answers; explicit IPv6 mappings in
+enabled hosts can still answer AAAA. **Downstream IPv6 takeover** establishes
 the userspace TCP/UDP path. **Auto** takes over only when the upstream has a
 public IPv6 address (ULA does not count) and an IPv6 default route. **Always**
 can establish the downstream path without it, but real public-IPv6 `DIRECT`
@@ -149,10 +287,111 @@ proxy settings; it does not replace TUN or change downstream devices. Startup
 is rejected when HTTP/HTTPS proxying, PAC, or proxy auto-discovery is already
 active, rather than overwriting those settings.
 
+### Optional: Custom DNS
+
+Expand **Sources → Custom DNS**, beside and independently enabled from the Global
+Profile Overlay. Network Settings retains draft status, mapping/policy counts and
+an application status; **Manage custom DNS** opens and focuses the Sources editor.
+Import a hosts file or Mihomo YAML
+containing only `hosts` / `dns`. This supports fixed service addresses, corporate
+DNS routing and real-IP exceptions for Mac TUN and downstream devices using
+OpenSurge DNS. Arbitrary dnsmasq/Surge configurations, remote subscriptions,
+scripts, mDNS, bypass devices and dynamic DHCP name synchronization are outside
+this feature.
+
+Both formats use UTF-8 and have a 2 MiB limit. A hosts file contains a literal IP
+followed by names, with optional `#` comments:
+
+```text
+192.168.50.10 nas.home.arpa storage.home.arpa
+2001:db8::10 nas.home.arpa
+```
+
+Repeated names accumulate unique addresses. Replace the documentation IPv6
+address with a reachable one. With hosts enabled, an explicit IPv6 mapping takes
+precedence and can answer AAAA even when **IPv6 DNS queries** is off. That setting
+controls upstream and Fake-IP AAAA answers; it does not remove manually specified
+addresses. An answer does not establish IPv6 reachability: configure and verify
+the Mac local IPv6 path and downstream IPv6 takeover separately. To make a fixed
+name IPv4-only, retain only its IPv4 hosts mapping.
+Hosts import replaces the draft's whole hosts section while retaining
+DNS settings. YAML import replaces only the sections it includes. Review the
+replacement, choose **Accept imported content**, then **Save draft**.
+
+**Download example** provides a combined fixed-address/corporate DNS fragment:
+
+```yaml
+hosts:
+  nas.home.arpa: 192.168.50.10
+dns:
+  nameserver-policy:
+    '+.corp.example': [10.20.0.53]
+  fake-ip-filter-mode: blacklist
+  fake-ip-filter:
+    - '+.corp.example'
+```
+
+The policy chooses the upstream; blacklist entries request real answers. This
+creates no VPN, routes, NAS addresses or DHCP reservations: the resolver and
+service must already be reachable. If the source uses whitelist/rule mode, this
+example explicitly replaces its filter mode and list; inspect **Preview** first.
+Within the same mode, blacklist/whitelist append unique entries; rule mode prepends
+custom rules. Whitelist matches mean Fake-IP, not real-IP exceptions.
+
+Custom values override matching subscription/global-overlay keys; removing an
+override restores inheritance. IP and resolver lists replace the whole value for
+that key. Hosts take precedence over upstream policy and can also affect node and
+provider resolution; more specific names may win over wildcards. To standardize
+DNS across multiple subscriptions (or bypass unadaptable `system` resolvers and
+complex `nameserver-policy` entries), switch **Subscription DNS mode** to
+**Replace subscription DNS**. This discards subscription and overlay `dns`
+settings and keeps merged `hosts`. Omitting `nameserver` uses `1.1.1.1` and
+`8.8.8.8` over unencrypted UDP port 53. Specify reachable upstreams if your
+network blocks or redirects those queries. **Replacement applies to all subscriptions**, including after a switch
+or refresh.
+
+Choose **Resolve in Custom DNS** on a conflicting source to preview your edits
+against that exact version while keeping the current source selected. Save the
+draft, return to Sources and choose which subscription to apply. Select the
+source again if it changes during editing. If an older draft contains an empty
+`dns.nameserver`, add an upstream, remove that field or disable Custom DNS and save.
+
+With Mac system DNS on, Preview explains how `system` and `dhcp://system` are
+handled. If `respect-rules` or a node DNS policy requires a node resolver, the
+stopped gateway can temporarily use a configured direct IP upstream, including
+DoT or DoH with a literal IP and no query or fragment. Startup
+prefers the original Mac DNS when available.
+
+When the primary `nameserver` list contains only `system` or `dhcp://system`,
+OpenSurge uses the original Mac DNS addresses shown in Network Settings.
+Mixed lists keep their explicit upstreams. The subscription stays unchanged.
+If those addresses are unavailable, a node lacks a safe resolver, or a resolver
+has parameters such as `system#PROXY`, save your network settings and select
+**Resolve DNS conflict**. Specify upstreams in Custom DNS, save the draft,
+and return to Network Settings to continue once the check passes.
+
+Enabling requires the managed DNS upstream, TUN auto-route and Mac system DNS
+coordination. While DHCP is enabled, single-label names and the DHCP suffix
+(default `lan`) remain reserved for lease resolution. Custom hosts, upstream
+policies and alias chains cannot cover that namespace. Preview lists application
+blockers; a structurally valid draft can still be saved. While active, Mihomo's
+`use-system-hosts` controls system-hosts participation; `/etc/hosts` is not modified.
+
+**Saving a draft does not change the running gateway.** The current source shows
+pending DNS changes. Apply from its card or the Custom DNS section: validation and
+confirmation precede a running gateway reload, or saving for the next start when
+stopped. If no exact current source row can be reused, follow the Network Settings
+link and use the existing stop/start workflow. This never selects an unused source
+or a refreshed subscription version automatically. Disabling also requires saving and
+applying. Stopped policy preparation uses the saved draft; running policy views
+continue to show applied configuration. **Export draft** contains only the custom
+YAML: the desktop app opens a native save dialog and the browser downloads a file.
+A successful preview does not establish live DNS/connection acceptance on either
+entry path.
+
 ### 3. Start OpenSurge
 
-For **Same-LAN DHCP takeover**, gateway start and stop are part of the recovery
-state machine. Follow the steps shown in Network Settings:
+For **Same-LAN DHCP takeover**, follow **Gateway controls** in Network Settings:
 
 1. Select **保存网络快照与离线恢复卡** to save the network snapshot and offline
    recovery card.
@@ -160,7 +399,12 @@ state machine. Follow the steps shown in Network Settings:
 3. Disable router DHCP when prompted.
 4. Return to OpenSurge and run the DHCP OFFER probe.
 5. After the probe succeeds, select **启动 OpenSurge** (Start OpenSurge).
-6. Reconnect a client and complete the DHCP, DNS, and TUN validation step.
+6. Reconnect devices to the network to begin using it.
+
+To confirm a particular device is connected correctly, expand **Next: Check device
+connectivity**, enter its IPv4 address, and follow the prompts. This optional check
+is collapsed by default and does not block everyday use or stopping the gateway.
+An unchecked connection is never marked as verified.
 
 Do not quit immediately after disabling router DHCP. OpenSurge keeps the
 recovery state active until the network has actually been restored.
@@ -179,7 +423,10 @@ recovery state active until the network has actually been restored.
 - **策略** (Policies) shows the final composed policies, lets you select members
   of manual groups, and tests proxy latency while the gateway is stopped. While
   it is running, the page manages the actually applied Selectors, and changes
-  take effect immediately.
+  take effect immediately. Nodes with the same name from different providers show
+  separate sources and latencies. Search by provider and use **检测当前视图**
+  to test only the filtered results. A manual group selects the first matching
+  name. Give each provider a distinct node prefix to select those nodes separately.
 - **连通性** (Connectivity) shows latency, matched rules, and egress chains
   through the applied configuration and current local-Mac mode. It does not
   represent a downstream-device path.
@@ -188,6 +435,12 @@ recovery state active until the network has actually been restored.
   by protocol or source address family, sort, paginate, or pause the display.
   Dashboard and Devices provide shortcuts.
 - **诊断** (Diagnostics) shows recent operations, providers, and redacted logs.
+
+Dashboard traffic trends retain recent samples when you switch pages within the
+same window. The Y-axis still adapts to peaks in the last 60 seconds, with labels
+showing its current range; a quick page switch does not start the chart from an
+empty history. Chart sampling pauses while the window is hidden and resumes when
+it becomes visible. Reloading the page or relaunching the app starts a new history.
 
 Connections keeps registered devices even when they have no active traffic,
 and distinguishes a DHCP lease, an unapplied registration, and observed traffic.
@@ -216,17 +469,42 @@ Proxy health and connectivity tests originate from the gateway Mac. They help
 confirm that the proxy configuration works, but they do not replace DHCP, DNS,
 and TUN validation from a downstream device.
 
+### Switch the TUN stack manually
+
+In the default `mixed` mode, macOS handles TCP and gVisor handles UDP. If
+**Connectivity** reports that automatic Mihomo recovery failed, select
+**Recover Mihomo** to retry with the current configuration. If the problem
+persists, you can try **gVisor** for both TCP and UDP. OpenSurge never
+switches stacks automatically.
+
+1. Select **View TUN stack settings** or go to **Network → Advanced Mihomo /
+   DNS settings → TUN stack**. Opening the setting leaves the gateway and
+   configuration unchanged.
+2. Stop the gateway under **Gateway controls**. **This interrupts existing
+   connections.** For Same-LAN DHCP takeover, also
+   [complete network recovery](#stop-and-restore-the-network) to unlock editing.
+3. Keep **mihomo TUN** enabled, choose **gVisor**, and select **Save network
+   configuration**. Start the gateway again using your network mode. Your
+   choice persists until you change it. Repeat these steps to return to `mixed`.
+4. Reopen the setting and compare **Saved** with **Active**. If you see
+   **Active stack unconfirmed**, check again later or open **Diagnostics**.
+   Saving alone does not confirm which stack is running.
+
+OpenSurge preserves an existing `system` setting. Once you save a different
+stack, the menu offers only `mixed` and **gVisor**. This setting applies to
+Mihomo TUN and leaves PF rule configuration, Tailscale outbound settings,
+and the separate downstream IPv6 path unchanged.
+
 ## Stop and restore the network
 
-For **Same-LAN DHCP takeover**, stopping the gateway is also part of the
-recovery state machine:
+For **Same-LAN DHCP takeover**, you can stop takeover from **Gateway controls**
+without completing the optional device check first:
 
-1. Complete client validation or explicitly record that it was skipped.
-2. Select **停止 OpenSurge** (Stop OpenSurge).
-3. Re-enable router DHCP when prompted.
-4. Return to OpenSurge and run the DHCP OFFER probe.
-5. Restore automatic DHCP on the Mac, or explicitly keep the static IPv4.
-6. Confirm that recovery is complete before quitting OpenSurge.
+1. Select **停止 OpenSurge** (Stop OpenSurge) and confirm.
+2. Re-enable router DHCP when prompted.
+3. Return to OpenSurge and run the DHCP OFFER probe.
+4. Restore automatic DHCP on the Mac, or explicitly keep the static IPv4.
+5. Confirm that recovery is complete before quitting OpenSurge.
 
 The menu bar provides two different quit actions:
 

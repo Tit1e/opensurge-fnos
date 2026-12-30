@@ -12,7 +12,7 @@
 </div>
 
 > **这是 [OpenSurge-for-Mac](https://github.com/YTwsy/OpenSurge-for-Mac) 的 fnOS 移植分支。**
-> 当前控制面已同步到上游 **v0.3.0 Verdilion**（设备工作台、连接页、策略工作区、Tailscale 出站、来源快照导出等）。
+> 当前控制面已同步到上游 **v0.3.6 Verdilion**（设备工作台、连接页、策略工作区、Tailscale 出站、来源快照导出等）。
 > 上游是 macOS 应用，本分支把它的 Go 控制面移到飞牛 NAS（fnOS，Debian 12 底）上跑。
 > Docker / fpk 交付走 Linux 实现（nftables、`ip`）；macOS 桌面 App 源码保留在树里方便 rebase，但不打进 NAS 镜像。
 > 下游 IPv6 packet path 依赖 macOS BPF，fnOS 旁路由暂不启用。
@@ -42,34 +42,19 @@
 </div>
 
 OpenSurge fnOS Edition 是把飞牛 NAS 变成 Surge 风格全屋透明代理网关的开源项目。
-多数用户可以先从旁路由模式开始：主路由 DHCP 保持开启，只让需要接入的设备使用稳定
-IPv4，并把网关和 DNS 指向 NAS。需要让同一局域网的设备自动接入时，也可以选择局域网
-DHCP 接管；有独立 AP、SSID 或 VLAN 时，则可以使用独立下游 LAN。
-
-无论采用哪种模式，你都可以为已登记设备配置不同的出口策略：手机和 NAS 一起走规则
-分流、游戏机连美服、电视走流媒体节点。在局域网 DHCP 接管和独立下游 LAN 模式下，
-接入相应网络的手机、电视、PS5 和 VR 设备，都可以自动从 NAS 获取 DHCP/DNS，无需逐台
-修改网关和 DNS。
-
-| 模式 | 适合场景 | 对现有网络的影响 |
-| --- | --- | --- |
-| **旁路由模式（常用，推荐首次体验）** | 先接入手机、电视、游戏机等指定设备 | 主路由 DHCP 保持开启；指定设备使用稳定 IPv4，并手工设置网关和 DNS |
-| **局域网 DHCP 接管（进阶 · 自动接入）** | 希望同一 LAN 的设备自动使用 OpenSurge | 需要按引导关闭主路由 DHCP，停止时按恢复流程重新开启 |
-| **独立下游 LAN** | 独立 AP、SSID 或 VLAN | 不改变现有 LAN 的 DHCP；NAS 为独立下游网络提供 DHCP/DNS 和网关 |
+飞牛版支持 IPv4 旁路由。主路由继续提供 DHCP，接入设备使用稳定 IPv4，并将网关和 DNS 指向 NAS。飞牛版不接管 DHCP、不更改宿主机网卡或系统 DNS，也不提供 macOS 下游 IPv6 接管。
 
 - 可导入已有的 mihomo 配置或订阅，保留原有节点、代理组和规则
 - Web GUI 实时展示每台设备的连接、上下行流量和实际出口链
 
-底层由 dnsmasq 提供 DHCP/DNS，mihomo 作为代理引擎，nftables 与 IPv4
+底层由 dnsmasq 提供 DNS 转发，mihomo 作为代理引擎，nftables 与 IPv4
 forwarding 提供原生网关路径。
 
 ## 在飞牛上安装（推荐）
 
 **普通用户：飞牛应用中心本地安装 `.fpk` 包**
 
-1. 从 [GitHub Releases](https://github.com/funchs/opensurge-fnos/releases/latest) 下载安装包  
-   - x86：`opensurge_0.1.1_x86.fpk`  
-   - ARM：`opensurge_0.1.1_arm.fpk`
+1. 运行 `make fpk` 生成 x86 和 ARM 包。安装前须确保对应镜像已发布或已预载至 NAS，详见[部署指南](docs/fnos-port/DEPLOY.md)。
 2. 应用中心 → 本地安装 → 按向导填端口 / 网卡 / 局域网 IP
 3. 启动应用后浏览器打开：`http://<NAS-IP>:61767/enter`  
    NAS / 容器重启后旁路由会按上次 GUI 启停意图自动恢复，不必每次再点一次启动。
@@ -99,10 +84,10 @@ forwarding 提供原生网关路径。
 
 - 通过浏览器访问本地 Web GUI，查看状态、接收网络恢复提醒；
 - 在一个控制面中完成订阅导入、网络设置、设备分流、节点健康、连通性检查与诊断；
-- 使用恢复状态机引导局域网 DHCP 接管的启动、客户端验收、停止和网络恢复。
+- 支持域名嗅探、自定义 DNS、区分同名订阅节点测速，以及代理内核异常恢复。
 
 fnOS 部署后，Web GUI 默认在 **`http://<NAS-IP>:61767/enter`**（端口可在安装向导中修改）。
-局域网模式下用 `/enter` 建立会话；不要把控制端口暴露到公网。
+首次登录或升级请读取 `state/store/initial-password`，登录后在快捷设置修改密码。不要把控制端口暴露到公网。
 详见 [飞牛应用中心安装手册](docs/fnos-port/FPK-USER-GUIDE.md) 与 [Docker 部署指南](docs/fnos-port/DEPLOY.md)。
 
 **网关与代理**
@@ -112,9 +97,7 @@ fnOS 部署后，Web GUI 默认在 **`http://<NAS-IP>:61767/enter`**（端口可
 - 通过 mihomo TUN 提供 Linux 透明代理；
 - 在不改变下游设备的前提下，为本机经 TUN/显式代理的新连接切换
   **规则 / 全局 / 直连**；
-- DHCP 接管模式为带 MAC 的登记设备生成固定 IPv4 租约；旁路由模式（手工网关）
-  允许只按主路由侧保持稳定的静态 IPv4 登记设备，MAC 是可选身份信息，两者都可使用
-  独立出口策略。
+- 设备可以用稳定的 IPv4 登记，MAC 可选，支持独立出口策略。
 
 **可观测性**
 
@@ -134,10 +117,7 @@ fnOS 部署后，Web GUI 默认在 **`http://<NAS-IP>:61767/enter`**（端口可
 
 ## 每设备策略
 
-一个 mihomo 进程可以对已登记的 LAN 设备应用独立策略。DHCP 接管模式会为带 MAC 的设备
-配置固定 IPv4 租约；旁路由模式只需主路由侧保持稳定的静态 IPv4，MAC 可留空，并可从
-当前经过网关的流量与 ARP 邻居观察辅助登记。切换到 DHCP 模式时，GUI 会要求确认当前
-可观察到的 MAC；仍无 MAC 的登记会保留，但设备专属策略暂停，补全 MAC 后恢复。当前拓扑中
+一个 mihomo 进程可以对已登记的 LAN 设备应用独立策略。可以根据经过网关的流量和邻居表登记设备。
 身份信息充分的设备会生成各自的 mihomo selector group 和 `SRC-IP-CIDR` 规则。可选 JSON
 策略文件让每台设备要么跟随网关规则，要么在
 全局规则之前走设备专属 selector；它也支持 `REJECT` 这类设备专属动作，以及按
@@ -161,13 +141,13 @@ make control-build
 
 交付走 Docker 镜像 + 可选 fpk 包装：
 
-- 镜像：`ghcr.io/funchs/opensurge-fnos:v0.1.1`（多架构）
-- 推镜像：`make docker-push-multiarch VERSION=v0.1.1`（调试用 `make docker-push-dev`）
+- 镜像：`ghcr.io/tit1e/opensurge-fnos:v0.3.6`（多架构）
+- 推镜像：`make docker-push-multiarch VERSION=v0.3.6`（调试用 `make docker-push-dev`）
 - 用户安装：见 [飞牛应用中心安装手册](docs/fnos-port/FPK-USER-GUIDE.md)
 - Compose 手工部署：见 [Docker 部署指南](docs/fnos-port/DEPLOY.md)
 
 控制面默认监听 **`0.0.0.0:61767`**（与安装向导端口一致）。局域网模式通过
-`/enter` 签发浏览器 session；运维级 `control-token` 在数据卷
+`/enter` 跳转至密码登录页。运维级 `control-token` 在数据卷
 `state/store/control-token`。请只在可信内网暴露，不要做端口转发。
 架构与安全边界见 [Web GUI 架构](docs/gui-architecture.zh-CN.md)。
 

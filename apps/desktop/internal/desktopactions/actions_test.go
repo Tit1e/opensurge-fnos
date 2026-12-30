@@ -97,6 +97,25 @@ func TestTrayNavigationAndAppearance(t *testing.T) {
 	}
 }
 
+func TestTrayMenuIsArgumentFree(t *testing.T) {
+	calls := 0
+	a := &Actions{ToggleTrayMenu: func() { calls++ }}
+	for _, body := range []string{`{}`, `{"page":"network"}`, `{"url":"https://example.com"}`, `{"height":2000}`} {
+		w := httptest.NewRecorder()
+		a.ServeHTTP(w, httptest.NewRequest("POST", "/desktop/v1/toggle-tray-menu", strings.NewReader(body)))
+		want := 400
+		if body == `{}` {
+			want = 200
+		}
+		if w.Code != want {
+			t.Fatalf("%s: got %d", body, w.Code)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("unexpected menu toggles: %d", calls)
+	}
+}
+
 func TestSettingsCapabilities(t *testing.T) {
 	calls, theme := 0, ""
 	a := &Actions{ShowSettings: func() { calls++ }, SetSettingsAppearance: func(value string) { theme = value }}
@@ -121,5 +140,34 @@ func TestSettingsCapabilities(t *testing.T) {
 	}
 	if calls != 1 || theme != "system" {
 		t.Fatalf("calls=%d theme=%q", calls, theme)
+	}
+}
+
+func TestDNSExportIsBoundedAndUsesNativeSaveSelection(t *testing.T) {
+	calls := 0
+	a := &Actions{SaveDNSFile: func(name, text string) (bool, error) {
+		calls++
+		if name != "custom-dns.yaml" || text != "hosts: {}\n" {
+			t.Fatalf("unexpected export: %q %q", name, text)
+		}
+		return true, nil
+	}}
+	for _, tc := range []struct {
+		body string
+		want int
+	}{
+		{`{"filename":"custom-dns.yaml","text":"hosts: {}\n"}`, 200},
+		{`{"filename":"/tmp/custom-dns.yaml","text":"hosts: {}"}`, 400},
+		{`{"filename":"custom-dns.yaml","text":"hosts: {}","url":"https://example.com"}`, 400},
+		{`{"filename":"custom-dns.yaml","text":""}`, 400},
+	} {
+		w := httptest.NewRecorder()
+		a.ServeHTTP(w, httptest.NewRequest("POST", "/desktop/v1/save-dns-file", strings.NewReader(tc.body)))
+		if w.Code != tc.want {
+			t.Fatalf("got %d: %s", w.Code, w.Body.String())
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("save panel calls=%d", calls)
 	}
 }

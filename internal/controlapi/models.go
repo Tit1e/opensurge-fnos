@@ -79,6 +79,7 @@ type MenuBarStatus struct {
 	IPv4Takeover    string                `json:"ipv4_takeover"`
 	IPv6Takeover    string                `json:"ipv6_takeover"`
 	ClientCount     int                   `json:"client_count"`
+	DevicesError    string                `json:"devices_error,omitempty"`
 	Drift           bool                  `json:"drift"`
 	DoctorHealthy   bool                  `json:"doctor_healthy"`
 	Recovery        bool                  `json:"recovery_required"`
@@ -114,6 +115,7 @@ type SleepPreventionStatus struct {
 }
 
 type RecoveryState struct {
+	StaticIntentTracked     bool                   `json:"static_intent_tracked,omitempty"`
 	SchemaVersion           int                    `json:"schema_version"`
 	Stage                   string                 `json:"stage"`
 	Topology                string                 `json:"topology,omitempty"`
@@ -133,14 +135,16 @@ type GatewayPlanRequest struct {
 }
 
 type GatewayPlan struct {
-	SchemaVersion int                   `json:"schema_version"`
-	Revision      string                `json:"revision"`
-	Topology      string                `json:"topology"`
-	Snapshot      macosnetwork.Snapshot `json:"snapshot"`
-	ProtectedIPv4 []string              `json:"protected_ipv4"`
-	DHCPServers   []string              `json:"dhcp_servers"`
-	Warnings      []string              `json:"warnings"`
-	Blockers      []string              `json:"blockers"`
+	DNSConflict          bool                         `json:"dns_conflict,omitempty"`
+	SystemDNSAdaptations []mihomo.SystemDNSAdaptation `json:"system_dns_adaptations,omitempty"`
+	SchemaVersion        int                          `json:"schema_version"`
+	Revision             string                       `json:"revision"`
+	Topology             string                       `json:"topology"`
+	Snapshot             macosnetwork.Snapshot        `json:"snapshot"`
+	ProtectedIPv4        []string                     `json:"protected_ipv4"`
+	DHCPServers          []string                     `json:"dhcp_servers"`
+	Warnings             []string                     `json:"warnings"`
+	Blockers             []string                     `json:"blockers"`
 }
 
 type NetworkActionResponse struct {
@@ -220,14 +224,18 @@ type DNSConfigInput struct {
 type MihomoConfigInput struct {
 	// Pointer preserves the current value when an older schema-v1 client omits
 	// the field. GET responses always include an explicit boolean.
-	StoreFakeIP *bool `json:"store_fake_ip,omitempty"`
+	StoreFakeIP    *bool `json:"store_fake_ip,omitempty"`
+	SnifferEnabled *bool `json:"sniffer_enabled,omitempty"`
 }
 
 type TransparentConfigInput struct {
-	Mode              string `json:"mode"`
-	StrictRoute       bool   `json:"strict_route"`
-	TUNIPv6           string `json:"tun_ipv6"`
-	IPv6SharedL2Ready bool   `json:"ipv6_shared_l2_ready"`
+	// Omitted by legacy clients; preserve the saved preference.
+	TUNStack          *string `json:"tun_stack,omitempty"`
+	MacTUNIPv6        *bool   `json:"mac_tun_ipv6,omitempty"`
+	Mode              string  `json:"mode"`
+	StrictRoute       bool    `json:"strict_route"`
+	TUNIPv6           string  `json:"tun_ipv6"`
+	IPv6SharedL2Ready bool    `json:"ipv6_shared_l2_ready"`
 }
 
 type LocalSystemProxyConfigInput struct {
@@ -316,6 +324,8 @@ type TailscaleSubnetRouteConflict struct {
 const (
 	RecoveryIdle                        = "idle"
 	RecoveryPrepared                    = "prepared"
+	RecoveryApplyingStatic              = "applying_static"
+	RecoveryReview                      = "review_required"
 	RecoveryMacStatic                   = "mac_static"
 	RecoveryRouterDHCPDisabledConfirmed = "router_dhcp_disabled_confirmed"
 	RecoveryGatewayActive               = "gateway_active"
@@ -356,28 +366,30 @@ type Operation struct {
 }
 
 type Source struct {
-	SchemaVersion       int             `json:"schema_version"`
-	ID                  string          `json:"id"`
-	Name                string          `json:"name"`
-	Kind                string          `json:"kind"`
-	Origin              string          `json:"origin"`
-	FetchURL            string          `json:"fetch_url,omitempty"`
-	SnapshotPath        string          `json:"snapshot_path,omitempty"`
-	SnapshotDisplayPath string          `json:"snapshot_display_path,omitempty"`
-	Digest              string          `json:"digest"`
-	Size                int64           `json:"size"`
-	Valid               bool            `json:"valid"`
-	Validation          string          `json:"validation,omitempty"`
-	Inventory           Inventory       `json:"inventory"`
-	ImportedAt          time.Time       `json:"imported_at"`
-	Desired             bool            `json:"desired"`
-	Applied             bool            `json:"applied"`
-	Versions            []SourceVersion `json:"versions"`
-	Diff                SourceDiff      `json:"diff"`
-	EffectiveDigest     string          `json:"effective_digest,omitempty"`
-	EffectiveInventory  Inventory       `json:"effective_inventory"`
-	OverlayCompatible   bool            `json:"overlay_compatible"`
-	OverlayValidation   string          `json:"overlay_validation,omitempty"`
+	SchemaVersion        int                          `json:"schema_version"`
+	ID                   string                       `json:"id"`
+	Name                 string                       `json:"name"`
+	Kind                 string                       `json:"kind"`
+	Origin               string                       `json:"origin"`
+	FetchURL             string                       `json:"fetch_url,omitempty"`
+	SnapshotPath         string                       `json:"snapshot_path,omitempty"`
+	SnapshotDisplayPath  string                       `json:"snapshot_display_path,omitempty"`
+	Digest               string                       `json:"digest"`
+	Size                 int64                        `json:"size"`
+	Valid                bool                         `json:"valid"`
+	Validation           string                       `json:"validation,omitempty"`
+	Inventory            Inventory                    `json:"inventory"`
+	ImportedAt           time.Time                    `json:"imported_at"`
+	Desired              bool                         `json:"desired"`
+	Applied              bool                         `json:"applied"`
+	Versions             []SourceVersion              `json:"versions"`
+	Diff                 SourceDiff                   `json:"diff"`
+	EffectiveDigest      string                       `json:"effective_digest,omitempty"`
+	EffectiveInventory   Inventory                    `json:"effective_inventory"`
+	OverlayCompatible    bool                         `json:"overlay_compatible"`
+	OverlayValidation    string                       `json:"overlay_validation,omitempty"`
+	DNSConflict          bool                         `json:"dns_conflict"`
+	SystemDNSAdaptations []mihomo.SystemDNSAdaptation `json:"system_dns_adaptations,omitempty"`
 }
 
 type SourceSnapshotFile struct {
@@ -445,16 +457,19 @@ type ProfileOverlaySaveRequest struct {
 }
 
 type ProfileOverlayPreview struct {
-	SchemaVersion        int        `json:"schema_version"`
-	SourceID             string     `json:"source_id"`
-	SourceYAML           string     `json:"source_yaml"`
-	OverlayYAML          string     `json:"overlay_yaml"`
-	EffectiveProfileYAML string     `json:"effective_profile_yaml"`
-	FinalMihomoYAML      string     `json:"final_mihomo_yaml"`
-	OriginalInventory    Inventory  `json:"original_inventory"`
-	EffectiveInventory   Inventory  `json:"effective_inventory"`
-	Diff                 SourceDiff `json:"diff"`
-	Validation           string     `json:"validation"`
+	SchemaVersion        int                          `json:"schema_version"`
+	SourceID             string                       `json:"source_id"`
+	SourceYAML           string                       `json:"source_yaml"`
+	OverlayYAML          string                       `json:"overlay_yaml"`
+	EffectiveProfileYAML string                       `json:"effective_profile_yaml"`
+	FinalMihomoYAML      string                       `json:"final_mihomo_yaml"`
+	OriginalInventory    Inventory                    `json:"original_inventory"`
+	EffectiveInventory   Inventory                    `json:"effective_inventory"`
+	Diff                 SourceDiff                   `json:"diff"`
+	Validation           string                       `json:"validation"`
+	Blockers             []string                     `json:"blockers,omitempty"`
+	DNSReferences        []mihomo.DNSReference        `json:"dns_references,omitempty"`
+	SystemDNSAdaptations []mihomo.SystemDNSAdaptation `json:"system_dns_adaptations,omitempty"`
 }
 
 type SelectionRequest struct {
@@ -504,10 +519,12 @@ type DevicesResponse struct {
 // is included only when the macOS ARP cache contains a matching neighbor; this
 // remains observation evidence rather than DHCP-backed identity proof.
 type ObservedDevice struct {
-	IP                string `json:"ip"`
-	MAC               string `json:"mac,omitempty"`
-	ActiveConnections int    `json:"active_connections"`
-	NeighborObserved  bool   `json:"neighbor_observed"`
+	IP                string   `json:"ip"`
+	MAC               string   `json:"mac,omitempty"`
+	ActiveConnections int      `json:"active_connections"`
+	NeighborObserved  bool     `json:"neighbor_observed"`
+	MACConflict       bool     `json:"mac_conflict,omitempty"`
+	ObservedMACs      []string `json:"observed_macs,omitempty"`
 }
 
 // DeviceTrafficResponse is a point-in-time aggregation of the currently

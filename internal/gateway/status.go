@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"open-mihomo-gateway/internal/config"
 	"open-mihomo-gateway/internal/device"
@@ -24,6 +25,7 @@ type Status struct {
 	Mihomo              string `json:"mihomo"`
 	MihomoError         string `json:"mihomo_error,omitempty"`
 	TUN                 string `json:"tun"`
+	TUNStack            string `json:"tun_stack,omitempty"`
 	TUNInterface        string `json:"tun_interface,omitempty"`
 	TUNError            string `json:"tun_error,omitempty"`
 	PFAnchor            string `json:"pf_anchor"`
@@ -31,6 +33,7 @@ type Status struct {
 	IPv4Takeover        string `json:"ipv4_takeover"`
 	IPv6Takeover        string `json:"ipv6_takeover"`
 	ClientCount         int    `json:"client_count"`
+	DevicesError        string `json:"devices_error,omitempty"`
 	DNSIPv6             bool   `json:"dns_ipv6"`
 	MacTUNIPv6          string `json:"mac_tun_ipv6"`
 	MacSystemDNS        string `json:"mac_system_dns"`
@@ -38,6 +41,9 @@ type Status struct {
 	IPv6Packet          string `json:"ipv6_packet"`
 	NativeIPv6Available bool   `json:"native_ipv6_available"`
 	IPv6Reason          string `json:"ipv6_reason"`
+
+	RuntimeStartedAt time.Time `json:"-"`
+	StopRequested    bool      `json:"-"`
 }
 
 func (m Manager) Status(ctx context.Context) (Status, error) {
@@ -46,8 +52,11 @@ func (m Manager) Status(ctx context.Context) (Status, error) {
 		return Status{}, err
 	}
 	clients, err := device.LoadLeases(m.paths.LeaseFile)
+	devicesError := ""
 	if err != nil {
-		return Status{}, err
+		// Lease observations do not determine runtime ownership or process
+		// health. Keep that status available, especially interrupted recovery.
+		devicesError = fmt.Sprintf("read DHCP leases: %v", err)
 	}
 
 	gatewayStatus := "stopped"
@@ -55,6 +64,7 @@ func (m Manager) Status(ctx context.Context) (Status, error) {
 	mihomoStatus := "stopped"
 	mihomoError := ""
 	tunStatus := "disabled"
+	tunStack := ""
 	tunInterface := ""
 	tunError := ""
 	if m.cfg.Transparent.TUNEnabled() {
@@ -75,7 +85,7 @@ func (m Manager) Status(ctx context.Context) (Status, error) {
 		tunIPv6Requested = state.TUNIPv6Requested
 		nativeIPv6Available = state.NativeIPv6Available
 		ipv6Reason = state.IPv6Reason
-		bootSession, bootErr := runtime.CurrentBootSession()
+		bootSession, bootErr := currentBoot(m.gatewayDeps())
 		if bootErr != nil {
 			return Status{}, fmt.Errorf("determine current boot session: %w", bootErr)
 		}
@@ -105,6 +115,7 @@ func (m Manager) Status(ctx context.Context) (Status, error) {
 						tunError = tunErr.Error()
 					case runtimeTUN.Enabled:
 						tunStatus = "ready"
+						tunStack = runtimeTUN.Stack
 						tunInterface = runtimeTUN.Device
 					default:
 						tunStatus = "failed"
@@ -154,6 +165,8 @@ func (m Manager) Status(ctx context.Context) (Status, error) {
 	return Status{
 		Gateway:             gatewayStatus,
 		RuntimeState:        runtimeState,
+		RuntimeStartedAt:    state.StartedAt,
+		StopRequested:       state.StopRequested,
 		Interface:           m.cfg.Gateway.Interface,
 		LANIP:               m.cfg.Gateway.LANIP,
 		DHCP:                dhcpStatus,
@@ -161,6 +174,7 @@ func (m Manager) Status(ctx context.Context) (Status, error) {
 		Mihomo:              mihomoStatus,
 		MihomoError:         mihomoError,
 		TUN:                 tunStatus,
+		TUNStack:            tunStack,
 		TUNInterface:        tunInterface,
 		TUNError:            tunError,
 		PFAnchor:            pfStatus,
@@ -168,6 +182,7 @@ func (m Manager) Status(ctx context.Context) (Status, error) {
 		IPv4Takeover:        ipv4Takeover,
 		IPv6Takeover:        ipv6Takeover,
 		ClientCount:         len(clients),
+		DevicesError:        devicesError,
 		DNSIPv6:             dnsIPv6,
 		MacTUNIPv6:          macTUNIPv6Status(state, exists, runtimeState, tunStatus),
 		MacSystemDNS:        macSystemDNSStatus(state, exists, runtimeState),
@@ -186,7 +201,7 @@ func macTUNIPv6Status(state runtime.State, exists bool, runtimeState, tun string
 		return "interrupted"
 	}
 	if !state.MacTUNIPv6 {
-		return "unknown"
+		return "disabled"
 	}
 	return tun
 }
@@ -289,8 +304,18 @@ func (s Status) Format() string {
 	if s.TUNInterface != "" {
 		tunLabel += " (" + s.TUNInterface + ")"
 	}
+	if s.TUNStack != "" {
+		tunLabel += " [" + s.TUNStack + "]"
+	}
 	if s.TUNError != "" {
 		tunLabel += ": " + s.TUNError
+	}
+	clientsLabel := fmt.Sprintf("%d", s.ClientCount)
+	if s.DevicesError != "" {
+		clientsLabel = "unavailable"
+		if s.ClientCount > 0 {
+			clientsLabel = fmt.Sprintf("%d (incomplete)", s.ClientCount)
+		}
 	}
 	lines := []string{
 		fmt.Sprintf("Gateway: %s", s.Gateway),
@@ -306,7 +331,10 @@ func (s Status) Format() string {
 		fmt.Sprintf("IPv6 packet path: requested=%s state=%s (%s)", s.TUNIPv6Requested, s.IPv6Packet, s.IPv6Reason),
 		fmt.Sprintf("pf anchor: %s", s.PFAnchor),
 		fmt.Sprintf("IP forwarding: %s", s.Forwarding),
-		fmt.Sprintf("Clients: %d", s.ClientCount),
+		fmt.Sprintf("Clients: %s", clientsLabel),
+	}
+	if s.DevicesError != "" {
+		lines = append(lines, "Devices warning: "+s.DevicesError)
 	}
 	return strings.Join(lines, "\n") + "\n"
 }

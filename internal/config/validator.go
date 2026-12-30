@@ -203,7 +203,7 @@ func validateDevicePolicy(cfg Config, scope lan.Scope) error {
 		return fmt.Errorf("device_policy.file: %w", err)
 	}
 	protected := append([]string(nil), cfg.DevicePolicy.ProtectedIPv4...)
-	if device.UsesUpstreamRouter(activePolicy) {
+	if cfg.Gateway.Mode == GatewayModeSameWiFiDHCP && device.UsesUpstreamRouter(activePolicy) {
 		protected = append(protected, cfg.DHCP.BypassGateway)
 	}
 	if err := device.ValidatePolicySetForLAN(bundle.Policy, scope, protected, cfg.Gateway.Mode == GatewayModeSameLAN); err != nil {
@@ -247,8 +247,14 @@ func validateRouterBypass(cfg Config, scope lan.Scope, policy device.PolicySet) 
 	if !device.UsesUpstreamRouter(policy) {
 		return nil
 	}
+	// same_lan does not issue DHCP Router/DNS options. Retain the device's
+	// bypass choice without letting inactive DHCP settings block a topology
+	// switch; validate them again when DHCP takeover is re-enabled.
+	if cfg.Gateway.Mode == GatewayModeSameLAN {
+		return nil
+	}
 	if cfg.Gateway.Mode != GatewayModeSameWiFiDHCP {
-		return fmt.Errorf("gateway_target %q is only available in gateway.mode same_wifi_dhcp", device.GatewayTargetUpstreamRouter)
+		return fmt.Errorf("gateway_target %q requires gateway.mode same_wifi_dhcp or same_lan", device.GatewayTargetUpstreamRouter)
 	}
 	gateway := net.ParseIP(strings.TrimSpace(cfg.DHCP.BypassGateway)).To4()
 	if gateway == nil {
@@ -368,7 +374,7 @@ func validateMihomoProfile(cfg Config) error {
 		if strings.TrimSpace(cfg.Mihomo.Profile) != "" {
 			return fmt.Errorf("mihomo.profile requires mihomo.profile_mode: \"imported\"")
 		}
-		if cfg.Mihomo.ProfileSourceDigest != "" || cfg.Mihomo.ProfileOverlayDigest != "" {
+		if cfg.Mihomo.ProfileSourceDigest != "" || cfg.Mihomo.ProfileOverlayDigest != "" || cfg.Mihomo.ProfileCustomDNSDigest != "" {
 			return fmt.Errorf("mihomo profile composition digests require mihomo.profile_mode: \"imported\"")
 		}
 	case MihomoProfileModeImported:
@@ -377,6 +383,9 @@ func validateMihomoProfile(cfg Config) error {
 		}
 		if cfg.Mihomo.ProfileSourceDigest != "" && !validSHA256Digest(cfg.Mihomo.ProfileSourceDigest) {
 			return fmt.Errorf("mihomo.profile_source_digest must be a lowercase SHA-256 digest")
+		}
+		if cfg.Mihomo.ProfileCustomDNSDigest != "" && !validSHA256Digest(cfg.Mihomo.ProfileCustomDNSDigest) {
+			return fmt.Errorf("mihomo.profile_custom_dns_digest must be a lowercase SHA-256 digest")
 		}
 		if cfg.Mihomo.ProfileOverlayDigest != "" && !validSHA256Digest(cfg.Mihomo.ProfileOverlayDigest) {
 			return fmt.Errorf("mihomo.profile_overlay_digest must be a lowercase SHA-256 digest")
@@ -400,6 +409,10 @@ func validSHA256Digest(value string) bool {
 		}
 	}
 	return true
+}
+
+func ValidTUNStack(stack string) bool {
+	return stack == "mixed" || stack == "gvisor" || stack == "system"
 }
 
 func validateTransparent(cfg TransparentConfig) error {
@@ -426,12 +439,10 @@ func validateTransparent(cfg TransparentConfig) error {
 		if !strings.HasPrefix(cfg.TUNDevice, "utun") {
 			return fmt.Errorf("transparent.tun_device must start with utun on macOS")
 		}
-		switch cfg.TUNStack {
-		case "system", "gvisor", "mixed":
-			return nil
-		default:
+		if !ValidTUNStack(cfg.TUNStack) {
 			return fmt.Errorf("transparent.tun_stack must be system, gvisor, or mixed")
 		}
+		return nil
 	default:
 		return fmt.Errorf("transparent.mode must be off or tun")
 	}

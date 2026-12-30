@@ -1,20 +1,21 @@
 import { Select } from './Select'
+import { ValidationSummary } from './ValidationSummary'
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { t } from '../i18n'
+import { systemDNSAction } from '../systemDNS'
+import type { OperationNotification } from './OperationNotifications'
 import { parseProxyShareLinks, type ProxyShareLinkError } from '../proxyShareLinks'
-import type { ProfileOverlay, ProfileOverlayDocument, ProfileOverlayPreview, Source } from '../types'
+import type { ProfileOverlay, ProfileOverlayDocument, ProfileOverlayPreview, Source, SystemDNSAdaptation } from '../types'
 
 type EditorMode = 'guided' | 'yaml'
 type PreviewTab = 'changes' | 'source' | 'overlay' | 'effective' | 'final'
 
-export function ProfileOverlayPanel({ overlay, sources, onSaved }: { overlay: ProfileOverlay | null; sources: Source[]; onSaved: (saved: ProfileOverlay) => void | Promise<void> }) {
+export function ProfileOverlayPanel({ overlay, sources, onSaved, onNotify }: { overlay: ProfileOverlay | null; sources: Source[]; onSaved: (saved: ProfileOverlay) => void | Promise<void>; onNotify: (notification: OperationNotification) => void }) {
   const [document, setDocument] = useState<ProfileOverlayDocument | null>(null)
   const [yaml, setYAML] = useState('')
   const [mode, setMode] = useState<EditorMode>('guided')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
   const [previewSource, setPreviewSource] = useState('')
   const [preview, setPreview] = useState<ProfileOverlayPreview | null>(null)
   const [previewTab, setPreviewTab] = useState<PreviewTab>('changes')
@@ -23,8 +24,6 @@ export function ProfileOverlayPanel({ overlay, sources, onSaved }: { overlay: Pr
     if (!overlay) return
     setDocument(structuredClone(overlay.document))
     setYAML(overlay.yaml)
-    setError('')
-    setMessage('')
   }, [overlay])
 
   const documentDirty = Boolean(document && overlay && JSON.stringify(document) !== JSON.stringify(overlay.document))
@@ -47,27 +46,24 @@ export function ProfileOverlayPanel({ overlay, sources, onSaved }: { overlay: Pr
       change(next)
       return next
     })
-    setMessage('')
   }
 
   const save = async () => {
     setBusy(true)
-    setError('')
-    setMessage('')
     try {
       const saved = mode === 'guided'
         ? await api.saveProfileOverlayDocument(document, overlay.revision)
         : await api.saveProfileOverlayYAML(yaml, overlay.revision)
       setDocument(structuredClone(saved.document))
       setYAML(saved.yaml)
-      setMessage(t(saved.document.enabled
+      await onSaved(saved)
+      onNotify({ tone: 'success', title: t('草稿已保存'), message: t(saved.document.enabled
         ? standalone
           ? '附加配置草稿已保存。无需导入来源；可以进入策略页预览、选择或测速，也可以直接启动，启动前会生成并校验同一配置。'
           : '附加配置草稿已保存。停止态可在策略页预览或直接启动；若网关正在运行，请从来源卡片应用。'
-        : '附加配置已停用并保存；下次通过 App 启动或从来源卡片应用配置时，会移除附加内容。'))
-      await onSaved(saved)
+        : '附加配置已停用并保存；下次通过 App 启动或从来源卡片应用配置时，会移除附加内容。') })
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
+      onNotify({ tone: 'error', title: t('附加配置未完成'), message: cause instanceof Error ? cause.message : String(cause) })
     } finally {
       setBusy(false)
     }
@@ -76,13 +72,12 @@ export function ProfileOverlayPanel({ overlay, sources, onSaved }: { overlay: Pr
   const openPreview = async () => {
     if (!previewSource) return
     setBusy(true)
-    setError('')
     try {
       const result = await api.sourcePreview(previewSource)
       setPreview(result)
       setPreviewTab('changes')
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
+      onNotify({ tone: 'error', title: t('附加配置未完成'), message: cause instanceof Error ? cause.message : String(cause) })
     } finally {
       setBusy(false)
     }
@@ -91,18 +86,15 @@ export function ProfileOverlayPanel({ overlay, sources, onSaved }: { overlay: Pr
   const changeMode = (next: EditorMode) => {
     if (next === mode) return
     if (dirty) {
-      setError(t('请先保存或撤销当前编辑，再切换编辑模式。'))
+      onNotify({ tone: 'error', title: t('附加配置未完成'), message: t('请先保存或撤销当前编辑，再切换编辑模式。') })
       return
     }
     setMode(next)
-    setError('')
   }
 
   const reset = () => {
     setDocument(structuredClone(overlay.document))
     setYAML(overlay.yaml)
-    setError('')
-    setMessage('')
   }
 
   const status = t(!document.enabled ? '未启用' : !overlay.desired ? '草稿待应用' : overlay.applied ? '运行中' : '下次启动生效')
@@ -136,9 +128,9 @@ export function ProfileOverlayPanel({ overlay, sources, onSaved }: { overlay: Pr
 
         <section className={`overlay-expert-editor ${mode === 'yaml' ? 'open' : ''}`}>
           <button className="overlay-expert-toggle" type="button" aria-expanded={mode === 'yaml'} onClick={() => changeMode(mode === 'yaml' ? 'guided' : 'yaml')}>
-            <span><strong>{t('专家 Overlay YAML')}</strong><small>{t(expertOperations ? '当前包含 {{count}} 项专家操作。Provider、策略组、DNS 和低优先级规则在此维护。' : 'Provider、策略组、DNS 和低优先级规则仅在此维护。', { count: expertOperations })}</small></span><i aria-hidden="true">⌄</i>
+            <span><strong>{t('专家 Overlay YAML')}</strong><small>{t(expertOperations ? '当前包含 {{count}} 项专家操作。Provider、策略组、DNS 高级选项和低优先级规则在此维护。' : 'Provider、策略组、DNS 高级选项和低优先级规则在此维护。', { count: expertOperations })} {t('固定地址和域名解析策略也可使用下方独立的“自定义 DNS”。')}</small></span><i aria-hidden="true">⌄</i>
           </button>
-          {mode === 'yaml' ? <div className="overlay-yaml-editor"><label htmlFor="profile-overlay-yaml">{t('附加配置 YAML')}</label><textarea id="profile-overlay-yaml" spellCheck={false} rows={24} value={yaml} onChange={event => { setYAML(event.target.value); setMessage('') }} /><p><strong>{t('边界：')}</strong>{t('不能设置 mixed-port、TUN、Controller、LAN binding，也不能覆盖 DNS 的监听、IPv6、模式或 Fake-IP 地址段。')}</p></div> : null}
+          {mode === 'yaml' ? <div className="overlay-yaml-editor"><label htmlFor="profile-overlay-yaml">{t('附加配置 YAML')}</label><textarea id="profile-overlay-yaml" spellCheck={false} rows={24} value={yaml} onChange={event => setYAML(event.target.value)} /><p><strong>{t('边界：')}</strong>{t('不能设置 mixed-port、TUN、Controller、LAN binding，也不能覆盖 DNS 的监听、IPv6、模式或 Fake-IP 地址段。')}</p></div> : null}
         </section>
 
         <div className="overlay-source-compatibility">
@@ -153,9 +145,6 @@ export function ProfileOverlayPanel({ overlay, sources, onSaved }: { overlay: Pr
               <button type="button" disabled={busy || !previewSource || dirty} onClick={() => void openPreview()}>{t('查看组合结果')}</button>
               {dirty ? <small>{t('保存草稿后才能生成权威预览。')}</small> : <small>{t('预览包含原始来源、附加层、有效来源和 OpenSurge 最终配置。')}</small>}
             </div>}
-
-        {error ? <div className="overlay-feedback error" role="alert"><span aria-hidden="true">!</span><div><strong>{t('附加配置未完成')}</strong><p>{error}</p></div></div> : null}
-        {message ? <div className="overlay-feedback success" role="status"><span aria-hidden="true">✓</span><div><strong>{t('草稿已保存')}</strong><p>{message}</p></div></div> : null}
 
         <footer className="overlay-save-bar"><span className={dirty ? 'dirty' : ''}><i aria-hidden="true">{dirty ? '•' : '✓'}</i>{dirty ? t('有未保存的附加配置修改') : t(overlay.validation)}</span><div><button type="button" disabled={busy || !dirty} onClick={reset}>{t('撤销修改')}</button><button className="primary" type="button" disabled={busy || !dirty} onClick={() => void save()}>{busy ? <><span className="button-spinner" aria-hidden="true" />{t('正在保存…')}</> : t('保存附加配置草稿')}</button></div></footer>
       </div>
@@ -243,7 +232,38 @@ function ProfileOverlayPreviewDialog({ preview, tab, onTabChange, onClose }: { p
     return () => window.removeEventListener('keydown', closeOnEscape)
   }, [onClose])
   const content = tab === 'source' ? preview.source_yaml : tab === 'overlay' ? preview.overlay_yaml : tab === 'effective' ? preview.effective_profile_yaml : preview.final_mihomo_yaml
-  return <dialog className="profile-overlay-preview-dialog" open aria-modal="true" aria-labelledby="overlay-preview-title"><header><div><small>COMPOSITION PREVIEW</small><h2 id="overlay-preview-title">{t('最终配置预览')}</h2><p>{t(preview.validation)}</p></div><button type="button" autoFocus aria-label={t('关闭最终配置预览')} onClick={onClose}>×</button></header><nav aria-label={t('配置预览层级')}><button type="button" className={tab === 'changes' ? 'active' : ''} onClick={() => onTabChange('changes')}>{t('变化摘要')}</button><button type="button" className={tab === 'source' ? 'active' : ''} onClick={() => onTabChange('source')}>{t('原始来源')}</button><button type="button" className={tab === 'overlay' ? 'active' : ''} onClick={() => onTabChange('overlay')}>{t('附加配置')}</button><button type="button" className={tab === 'effective' ? 'active' : ''} onClick={() => onTabChange('effective')}>{t('有效来源')}</button><button type="button" className={tab === 'final' ? 'active' : ''} onClick={() => onTabChange('final')}>{t('最终 mihomo')}</button></nav>{tab === 'changes' ? <div className="overlay-preview-changes"><OverlayMetric value={`+${preview.diff.proxies_added.length}/-${preview.diff.proxies_removed.length}`} label="节点" /><OverlayMetric value={`+${preview.diff.groups_added.length}/-${preview.diff.groups_removed.length}`} label="策略组" /><OverlayMetric value={signed(preview.diff.rule_count_delta)} label="规则" /><OverlayMetric value={preview.effective_inventory.rule_count} label="最终规则数" /><div><strong>{t('组合顺序')}</strong><p>{t('OpenSurge 系统与设备规则 → 高优先级自定义规则 → 订阅规则 → 专家低优先级规则 → 最终 MATCH')}</p></div></div> : <pre tabIndex={0}>{content}</pre>}<footer><span>{t('预览可能包含节点参数，仅通过本机认证控制面展示。')}</span><button type="button" onClick={onClose}>{t('完成')}</button></footer></dialog>
+  const blockers = preview.blockers ?? []
+  return <dialog className="profile-overlay-preview-dialog" open aria-modal="true" aria-labelledby="overlay-preview-title"><header><div><small>COMPOSITION PREVIEW</small><h2 id="overlay-preview-title">{t('最终配置预览')}</h2><p>{t(preview.validation)}</p></div><button type="button" autoFocus aria-label={t('关闭最终配置预览')} onClick={onClose}>×</button></header><nav aria-label={t('配置预览层级')}><button type="button" className={tab === 'changes' ? 'active' : ''} onClick={() => onTabChange('changes')}>{t('变化摘要')}</button><button type="button" className={tab === 'source' ? 'active' : ''} onClick={() => onTabChange('source')}>{t('原始来源')}</button><button type="button" className={tab === 'overlay' ? 'active' : ''} onClick={() => onTabChange('overlay')}>{t('附加配置')}</button><button type="button" className={tab === 'effective' ? 'active' : ''} onClick={() => onTabChange('effective')}>{t('有效来源')}</button><button type="button" className={tab === 'final' ? 'active' : ''} onClick={() => onTabChange('final')}>{t('最终 mihomo')}</button></nav>{tab === 'changes' ? <div className="overlay-preview-changes">{blockers.length > 0 && <div className="overlay-preview-blockers"><ValidationSummary blockers={blockers} warnings={[]} /></div>}<OverlayMetric value={`+${preview.diff.proxies_added.length}/-${preview.diff.proxies_removed.length}`} label="节点" /><OverlayMetric value={`+${preview.diff.groups_added.length}/-${preview.diff.groups_removed.length}`} label="策略组" /><OverlayMetric value={signed(preview.diff.rule_count_delta)} label="规则" /><OverlayMetric value={preview.effective_inventory.rule_count} label="最终规则数" /><div><strong>{t('组合顺序')}</strong><p>{t('OpenSurge 系统与设备规则 → 高优先级自定义规则 → 订阅规则 → 专家低优先级规则 → 最终 MATCH')}</p></div><SystemDNSAdaptationPreview adaptations={preview.system_dns_adaptations} /><DNSReferencePreview references={preview.dns_references} /></div> : tab === 'final' && !content && blockers.length > 0 ? <div className="overlay-preview-blocked"><ValidationSummary blockers={blockers} warnings={[]} /><p>{t('最终 mihomo 配置因以上阻断项未能生成；请切换到“原始来源”或“有效来源”查看具体 DNS 字段。')}</p></div> : <pre tabIndex={0}>{content}</pre>}<footer><span>{t('预览可能包含节点参数，仅通过本机认证控制面展示。')}</span><button type="button" onClick={onClose}>{t('完成')}</button></footer></dialog>
+}
+
+
+function SystemDNSAdaptationPreview({ adaptations }: { adaptations?: SystemDNSAdaptation[] }) {
+  if (!adaptations?.length) return null
+  return <div className="dns-reference-preview"><details>
+    <summary>{t('Mac 系统 DNS 自动适配')}</summary>
+    <p>{t('开启 Mac 系统 DNS 时，OpenSurge 会自动适配订阅中常见的 system / dhcp://system 解析器，避免形成递归循环。')}</p>
+    <ul>{adaptations.map(item => <li key={`${item.field}-${item.original}`}>
+      <strong>{item.field}</strong>
+      <span>{systemDNSAction(item)}</span>
+      <code>{item.original}</code>
+      {item.effective ? <code>→ {item.effective}</code> : null}
+    </li>)}</ul>
+  </details></div>
+}
+
+function DNSReferencePreview({ references }: { references: ProfileOverlayPreview['dns_references'] }) {
+  if (!references?.length) return null
+  return <div className="dns-reference-preview"><details>
+    <summary>{t('DNS 引用与来源')}</summary>
+    <p>{t('以下结果来自配置推导；实际 DNS 查询在运行时验证。自身 DNS 兼容不依赖附加配置开关。')}</p>
+    <ul>{references.map(reference => <li key={reference.field}>
+      <strong>{reference.field}</strong>
+      <span>{reference.source === 'subscription' ? t('订阅来源') : reference.source === 'global-overlay' ? t('全局附加配置') : t('OpenSurge 受管设置')} · {reference.service === 'self' ? t('自身 DNS：绑定受管端点') : t('独立解析器：保留目标')}</span>
+      <code>{reference.target}</code>
+      {reference.overrides ? <span>{t('覆盖原目标：{{target}}', { target: reference.overrides.target })}</span> : null}
+      {reference.effective !== reference.target ? <code>→ {reference.effective}</code> : null}
+    </li>)}</ul>
+  </details></div>
 }
 
 function shareLinkErrorMessage(error: ProxyShareLinkError) {
@@ -265,7 +285,9 @@ function expertOperationCount(document: ProfileOverlayDocument) {
     + Object.keys(document.rule_providers.add).length
     + Object.keys(document.rule_providers.replace).length
     + Object.keys(document.dns.merge).length
+    + Object.keys(document.dns.replace ?? {}).length
     + Object.keys(document.dns.append).length
+    + (document.dns.remove?.length ?? 0)
 }
 
 function lines(values: string[]) {

@@ -287,16 +287,16 @@ if grep -Fq -- "device/integration-inherited/default" "$MIHOMO_CONFIG"; then
   exit 1
 fi
 
-section "validate local fake-AAAA identity rules"
+section "validate local TUN IPv6 identity rules"
 "$OMG_BIN" validate-mihomo --config "$IPV6_CONFIG" --format json
-assert_file_contains "$IPV6_MIHOMO_CONFIG" "AND,((IN-TYPE,TUN),(IN-NAME,DEFAULT-TUN),(SRC-IP-CIDR,fdfe:dcba:9876::1/128),(NETWORK,TCP)),open-surge/mac-mode-tcp"
-assert_file_contains "$IPV6_MIHOMO_CONFIG" "AND,((IN-TYPE,TUN),(IN-NAME,DEFAULT-TUN),(SRC-IP-CIDR,fdfe:dcba:9876::1/128),(NETWORK,UDP)),open-surge/mac-mode-udp"
+assert_file_contains "$IPV6_MIHOMO_CONFIG" "AND,((IN-TYPE,TUN),(IN-NAME,DEFAULT-TUN),(SRC-IP-CIDR,fdfe:dcba:9877::1/128),(NETWORK,TCP)),open-surge/mac-mode-tcp"
+assert_file_contains "$IPV6_MIHOMO_CONFIG" "AND,((IN-TYPE,TUN),(IN-NAME,DEFAULT-TUN),(SRC-IP-CIDR,fdfe:dcba:9877::1/128),(NETWORK,UDP)),open-surge/mac-mode-udp"
 for forbidden in \
   "SRC-IP-CIDR,fdfe:dcba:9876::/64" \
   "SRC-IP-CIDR,fdfe:dcba:9878::/64" \
   "IN-NAME,opensurge-ipv6"; do
   if grep -Fq -- "$forbidden" "$IPV6_MIHOMO_CONFIG"; then
-    echo "local fake-AAAA identity rules crossed an IPv6 isolation boundary: $forbidden" >&2
+    echo "local TUN IPv6 identity rules crossed an IPv6 isolation boundary: $forbidden" >&2
     exit 1
   fi
 done
@@ -546,6 +546,26 @@ start_mihomo "device exits before source change"
 "$OMG_BIN" policy-select --config "$CONFIG" --group device/integration-dedicated/default --policy VanishingExit --format json >"$WORK_DIR/device-missing-selected.json"
 "$OMG_BIN" policy-select --config "$CONFIG" --group device/integration-dedicated/ruleset --policy VanishingExit --format json >"$WORK_DIR/ruleset-missing-selected.json"
 "$OMG_BIN" policy-select --config "$CONFIG" --group device/integration-retained/default --policy SurvivingExit --format json >"$WORK_DIR/device-retained-selected.json"
+section "device address updates preserve selected default and rule outbounds"
+for address_kind in mac ipv4; do
+  stop_mihomo
+  python3 - "$DEVICE_POLICY" "$address_kind" <<'PYCODE'
+import json, sys
+path, field = sys.argv[1:]
+with open(path) as stream:
+    policy = json.load(stream)
+policy['devices'][0][field] = 'ee:f7:1b:ec:bc:a5' if field == 'mac' else '192.168.50.111'
+with open(path, 'w') as stream:
+    json.dump(policy, stream)
+PYCODE
+  "$OMG_BIN" validate-mihomo --config "$CONFIG" --format json >"$WORK_DIR/rebind-$address_kind-validation.json"
+  start_mihomo "device $address_kind update"
+  "$OMG_BIN" policies --config "$CONFIG" --format json >"$WORK_DIR/rebind-$address_kind-selections.json"
+  grep -A 2 -F '"name": "device/integration-dedicated/default"' "$WORK_DIR/rebind-$address_kind-selections.json" | grep -Fq '"selected": "VanishingExit"'
+  grep -A 2 -F '"name": "device/integration-dedicated/ruleset"' "$WORK_DIR/rebind-$address_kind-selections.json" | grep -Fq '"selected": "VanishingExit"'
+  grep -A 2 -F '"name": "device/integration-retained/default"' "$WORK_DIR/rebind-$address_kind-selections.json" | grep -Fq '"selected": "SurvivingExit"'
+done
+cp "$WORK_DIR/device-policy-original.json" "$DEVICE_POLICY"
 stop_mihomo
 cat >"$PROFILE" <<'EOF'
 proxy-groups:

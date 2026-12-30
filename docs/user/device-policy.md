@@ -132,8 +132,8 @@ omits `egress_mode` keeps the previous global-first/device-fallback behavior as
 `legacy_fallback`; the GUI displays that state explicitly and asks the operator
 to choose either new mode instead of silently migrating it.
 
-`gateway_target` defaults to `opensurge`. Only `same_wifi_dhcp` may explicitly
-select `upstream_router`: dnsmasq still reserves the device's IPv4 by MAC, but
+`gateway_target` defaults to `opensurge`. The Devices page offers switching to
+`upstream_router` only in `same_wifi_dhcp`: dnsmasq still reserves the device's IPv4 by MAC, but
 uses a client tag to send `dhcp.bypass_gateway` and `dhcp.bypass_dns` instead.
 OpenSurge emits no proxy selectors or ordinary device rules for that device
 while bypass is active; its profile and rules remain stored and return when it
@@ -147,6 +147,17 @@ otherwise IPv6 can bypass OpenSurge entirely. The client must renew its lease
 or reconnect before the new IPv4 Router and DNS options take effect. This
 target requires a real MAC, and the upstream router must be on the gateway LAN
 but outside the dynamic DHCP pool.
+
+When switching from DHCP takeover to bypass-router mode (`same_lan`), you can
+retain these direct main-router devices without changing each one back to
+OpenSurge. They do not block saving or starting the gateway. Bypass-router mode
+does not provide DHCP, so check the gateway and DNS on the main router or the
+device. Device details and routing settings remain stored; OpenSurge does not
+automatically move them to a proxy outlet, and downstream IPv6 through OpenSurge
+remains blocked for them. To route a device through the Mac, choose **Follow
+gateway rules** or **Dedicated device outlet** and manually set its gateway and
+DNS to the Mac. Returning to DHCP takeover revalidates the main-router gateway
+and DNS. An isolated downstream LAN still does not support this bypass target.
 
 When a source switch or subscription update removes a referenced outbound,
 OpenSurge derives effective routes from the final composed target inventory:
@@ -322,18 +333,27 @@ reservations are omitted from the mode-aware runtime bundle. The GUI marks
 those policies paused until a MAC is supplied or the gateway returns to
 `same_lan`; it never lets a later DHCP lease holder inherit the old IP rule.
 
-When an applied static IPv4 has no traffic and the Devices page observes exactly
-one active source with the same neighbor MAC at a different IPv4, the GUI shows
-the old and current addresses and offers **Use current IP and apply**. Confirmation
-changes only that device IPv4 while preserving its ID, name, profile, rules,
-routing mode, and selector choices. A running gateway performs a safe reload
-after the save; a stopped gateway applies the saved change on its next start.
-Until then, the routing-mode controls and applied selectors are disabled so a
-change against the stale `SRC-IP-CIDR` is not presented as immediate. An offline
-device can still have a selector preset, with an explicit note that it becomes
-effective when the device connects using its registered IP. Multiple active
-IPv4 observations for one MAC, MAC conflicts, and incomplete evidence never
-cause an automatic guess or silent rewrite.
+The Devices page checks observations every five seconds while visible. A new MAC
+at a registered IP offers **Confirm this device and update**. A locally administered
+MAC adds a possible private Wi-Fi address explanation; it never proves that the
+same physical device is present. An unchanged MAC at exactly one new active IPv4
+offers **Update address and apply**. Addresses owned by another desired or applied
+device, repeated MAC transitions at one IP, and multiple active IPs for the same
+MAC require an ownership check and cannot be overwritten with the shortcut.
+
+One confirmation rechecks current evidence, saves only the device address fields,
+and reloads a running gateway with a brief interruption. Its stable ID, name,
+profile, rules, routing mode, and selected outbounds are retained. Unrelated
+unsaved edits stay in the local draft. A saved update that fails to apply offers
+**Retry applying** without another save; a stopped gateway applies it next start.
+Address details and verification help are available inside the device card.
+
+Rule and routing drafts remain editable while identity needs confirmation; live
+outbound switches and connection refresh wait for that confirmation. The notice
+does not block traffic: existing IPv4 rules still match their applied source IP.
+Offline devices without current evidence can still have an outbound preset.
+Conflict history is bounded to two minutes of actual observations in memory;
+changes outside the sampled period are not guaranteed to be detected.
 
 Dashboard traffic and recent-lease summaries join the registered display name
 by normalized MAC and prefer it over the DHCP hostname. This makes a saved

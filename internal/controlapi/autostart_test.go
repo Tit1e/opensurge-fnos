@@ -13,6 +13,7 @@ import (
 
 	"open-mihomo-gateway/internal/config"
 	"open-mihomo-gateway/internal/gateway"
+	"open-mihomo-gateway/internal/macosnetwork"
 	"open-mihomo-gateway/internal/runtime"
 )
 
@@ -65,7 +66,7 @@ func TestStoreGatewayDesiredRoundTrip(t *testing.T) {
 
 func TestGatewayStartPersistsDesiredRunning(t *testing.T) {
 	server := newTestServer(t)
-	if err := server.store.SaveRecovery(RecoveryState{Stage: RecoveryRouterDHCPDisabledConfirmed, Required: true}); err != nil {
+	if err := server.store.SaveRecovery(RecoveryState{Stage: RecoveryRouterDHCPDisabledConfirmed, Required: true, NetworkSnapshot: &macosnetwork.Snapshot{NetworkService: "Wi-Fi", Interface: "en0"}}); err != nil {
 		t.Fatal(err)
 	}
 	request := httptestNewStart(server)

@@ -8,6 +8,14 @@ production app. The shared frontend defaults to the stable release, `v0.3.0`;
 release builds override `OPENSURGE_RELEASE_TAG`. The shared series catalog
 `packaging/release-codenames.json` supplies Verdilion for v0.3 builds.
 
+After `make web-build`, run `python3 tests/desktop/test_source_import.py`
+in a logged-in macOS session. It builds a temporary copy of the Wails host
+with an automated WKOpenPanel delegate, and starts a real Control Service
+with a fresh store and disconnected Helper. It checks 19,986-byte, 8 MiB and
+10 MiB YAML drafts against the original bytes, filenames and validation state
+after both file input and DOM drop. This covers WebKit file handles and the
+native relay. Use step 2 below for physical Finder gestures and panel interaction.
+
 Use the isolated fixture for actions, restart and failure tests:
 
 ```sh
@@ -25,8 +33,11 @@ transport fixture, not a substitute for Control API or network validation.
 1. Confirm the main window loads from `wails://localhost` and shows fixture LAN IP
    `192.0.2.10`. Toggle sleep prevention and verify one PUT per explicit click,
    including the correct JSON body. This changes only the fixture's in-memory state.
-2. Import a newly created, non-sensitive YAML using the system file picker. Confirm
-   the fixture records the filename and byte count, and the UI receives its response.
+2. Import a newly created, non-sensitive YAML using the system file picker. Then
+   drag a second YAML from Finder onto the **Local mihomo YAML** drop zone and
+   release after **Drop to import** appears. For each import, confirm that a
+   draft appears and the fixture records one upload with the expected filename
+   and byte count.
 3. Type an unsaved source name or network field. Set `offline: true` in the fixture's
    `scenario.json`; verify a reconnect message appears without losing the page or
    draft. Set `offline: false` and increment `generation` to reject the old cookie;
@@ -63,6 +74,9 @@ In both themes, open a connection filter and the Settings language picker. Confi
 options and checkmarks, a thin green-grey scrollbar, and readable green text selection
 in a search field. Exercise Arrow keys, Home/End, typeahead, Enter and Escape; Escape
 must retain the previous selection, and clicking outside must close the menu.
+With macOS set to always show scroll bars, scroll the main window and the Settings
+window. The scrollbar track should match the page background when switching
+between Light, Dark and System, including on a fresh launch with Dark saved.
 Switch languages, allow background refreshes, and reopen the main window to confirm
 the saved language and native menus agree. A failed save must restore the prior choice.
 
@@ -188,6 +202,17 @@ heights and the actual template image size for this acceptance check.
 These native checks require a build with `private_mac_apis`, as provided by the App
 builder; a browser screenshot alone does not verify the AppKit material.
 
+With the gateway stopped and Network status collapsed, open More actions. The
+menu must extend beyond the overview in its own native window, showing all options
+including **Quit Desktop App Only…** without scrolling when the display has room.
+The overview's frame must remain unchanged on opening/closing the menu. Repeat with
+a running overview, both languages, and login/update feedback appearing while open.
+Check trigger toggling, Escape returning focus to the trigger, and an overview click
+closing only the menu. Clicking another app must dismiss both; reopening the tray
+must leave the menu closed. On a display too short for all options, only the utilities
+may scroll; both exit buttons must remain visible without scrolling. Smoke logs
+distinguish `overview` and `more` geometry and report the parent frame on menu open.
+
 ## Service lifecycle
 
 For lifecycle acceptance, add `--smoke-actions` to the preview invocation above.
@@ -242,7 +267,7 @@ acceptance remain separate gates.
 
 ## 安装验收
 
-本节维护可复用的检查层级和通过标准，适用于安装、升级、登录项、退出与卸载变更。实际运行结果进入提交/PR 或任务记录；当前已知范围由 [证据入口](evidence-map.md#桌面与安装) 维护。安装行为见 [分发契约](../distribution.md)。
+本节维护可复用的检查层级和通过标准，适用于安装、升级、登录项、退出与卸载变更。实际运行结果只进入任务记录；当前已知范围由 [证据入口](evidence-map.md#桌面与安装) 维护。安装行为见 [分发契约](../distribution.md)。
 
 | 门槛 | 能证明什么 | 不能证明什么 |
 | --- | --- | --- |
@@ -253,7 +278,22 @@ acceptance remain separate gates.
 
 `tests/packaging/test_installer.py` 仅在自己的临时目录运行脚本副本，将硬编码安装路径
 重定位，并用假系统命令代替 launchd、权限变更、睡眠设置与 receipt 操作。它覆盖首次
-seed、升级保留、恢复阻断、失败停止，以及保留数据 / 彻底卸载。该门槛不触碰已安装 App。
+seed、升级保留、预检阻断、失败停止、保留数据卸载后重装和彻底卸载。`fixture-launchd.sh` 模拟禁用、查询拒绝、注销延迟或超时、注册冲突、错误 5、
+进程退出及监听端点不匹配。该门槛不触碰已安装 App。
+
+在可恢复的目标 macOS 上验证真实 PKG 时，核对安装日志中两个服务分别出现 `ready`。
+确认该系统的 `launchctl print` 任务路径、程序路径、PID 与 `lsof` 端点输出可识别。
+另测禁用单个后台服务后重装，确认旧服务未被安装器停止、禁用状态保留，按用户选择恢复后可安装。
+
+`tests/packaging/check-repair.sh` 使用模拟检查和授权结果验证修复决策、取消及报告字段。
+覆盖授权范围变化、只启用用户服务、部分成功、启用后仍被禁用和查询失败。#134 回归从
+两个服务都禁用且没有安装文件开始，调用 Swift 修复逻辑和临时目录中的探针及模拟 launchd，
+确认按顺序只启用这两项，重跑安装脚本后两项均就绪，保留用户凭据和恢复记录。
+构建和解包检查覆盖两个修复副本；不代表 PackageKit 能在每个 GUI 会话中拉起窗口。
+在可恢复环境中，检查安装前禁用、安装后注册失败、管理员取消与批准、端口冲突、无服务启动、
+原生菜单、复制及另存为。即使系统设置没有开关，也应能从随包窗口授权启用，复查后选择原包
+继续安装。确认取消不更改禁用项，未授权时不启用，不重启已有服务或修改网关配置。
+核对报告不含用户名、地址、凭据、配置或完整日志。无 GUI 会话时保留安装失败码。
 
 在可恢复的测试安装中按受影响范围检查：
 

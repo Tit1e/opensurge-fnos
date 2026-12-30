@@ -3,7 +3,7 @@ import { selectOption } from './test/select'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ControlConfig, GatewayPlan, Overview, ProfileOverlay, Source } from './types'
+import type { ControlConfig, CustomDNSDraft, GatewayPlan, Overview, ProfileOverlay, Source } from './types'
 
 vi.mock('./api', () => ({
   authenticationRequiredEvent: 'opensurge:authentication-required',
@@ -18,7 +18,7 @@ vi.mock('./api', () => ({
       schema_version: 1, revision: 'config-revision',
       gateway: { mode: 'same_wifi_dhcp', interface: 'en0', lan_ip: '192.168.1.20', lan_prefix_len: 24, upstream_interface: 'en0' },
       dhcp: { enabled: true, range_start: '192.168.1.120', range_end: '192.168.1.199', lease_time: '12h', domain: 'lan', bypass_gateway: '192.168.1.1', bypass_dns: ['192.168.1.1'] },
-      dns: { listen: '192.168.1.20', upstream: '1.1.1.1', ipv6: false }, mihomo: { store_fake_ip: true }, transparent: { mode: 'tun', strict_route: false, tun_ipv6: 'off' }, local_system_proxy: { enabled: false },
+      dns: { listen: '192.168.1.20', upstream: '1.1.1.1', ipv6: false }, mihomo: { store_fake_ip: true, sniffer_enabled: false }, transparent: { mode: 'tun', strict_route: false, tun_ipv6: 'off' }, local_system_proxy: { enabled: false },
       device_policy: { enabled: false, protected_ipv4: [] },
     })),
     networkInterfaces: vi.fn(async () => ({
@@ -47,6 +47,7 @@ vi.mock('./api', () => ({
     })),
     recovery: vi.fn(),
     prepareRecovery: vi.fn(),
+    archiveRecovery: vi.fn(),
     discardRecovery: vi.fn(),
     abandonTakeover: vi.fn(),
     applyStatic: vi.fn(),
@@ -86,7 +87,10 @@ vi.mock('./api', () => ({
 	tailscaleDiscovery: vi.fn(async () => ({ schema_version: 1, available: false, magic_dns: false, peers: [] })),
 	saveTailscale: vi.fn(),
 	forgetTailscaleIdentity: vi.fn(),
-	profileOverlay: vi.fn(async () => ({
+	customDNS: vi.fn(async () => ({ schema_version: 1, revision: 'dns-revision', document: { schema_version: 1, enabled: false, yaml: 'hosts: {}\ndns: {}\n' }, desired: true, applied: false, hosts: 0, policies: 0 })),
+    saveCustomDNS: vi.fn(),
+    previewCustomDNS: vi.fn(),
+    profileOverlay: vi.fn(async () => ({
       schema_version: 1,
       revision: 'overlay-revision',
       yaml: 'schema-version: 1\nenabled: false\n',
@@ -109,6 +113,7 @@ vi.mock('./api', () => ({
 	sourcePreview: vi.fn(),
     importURL: vi.fn(),
     importFile: vi.fn(),
+    deleteSource: vi.fn(),
     refreshSource: vi.fn(),
     applySource: vi.fn(),
     sourceSnapshotLocation: vi.fn(),
@@ -139,6 +144,7 @@ vi.mock('./api', () => ({
 import { api, RequestError, waitForOperation } from './api'
 import { App } from './App'
 import { clearOperations, recordOperation } from './operations'
+import { setBrowserSession } from './lanAccess'
 
 const overview: Overview = {
   schema_version: 1,
@@ -190,7 +196,7 @@ function configFor(mode: ControlConfig['gateway']['mode']): ControlConfig {
     schema_version: 1, revision: 'config-revision',
     gateway: { mode, interface: 'en0', lan_ip: '192.168.1.20', lan_prefix_len: 24, upstream_interface: 'en0' },
     dhcp: { enabled: mode !== 'same_lan', range_start: '192.168.1.120', range_end: '192.168.1.199', lease_time: '12h', domain: 'lan', bypass_gateway: mode === 'same_wifi_dhcp' ? '192.168.1.1' : '', bypass_dns: mode === 'same_wifi_dhcp' ? ['192.168.1.1'] : [] },
-    dns: { listen: '192.168.1.20', upstream: '1.1.1.1', ipv6: false }, mihomo: { store_fake_ip: true }, transparent: { mode: 'tun', strict_route: false, tun_ipv6: 'off' }, local_system_proxy: { enabled: false },
+    dns: { listen: '192.168.1.20', upstream: '1.1.1.1', ipv6: false }, mihomo: { store_fake_ip: true, sniffer_enabled: false }, transparent: { mode: 'tun', strict_route: false, tun_ipv6: 'off' }, local_system_proxy: { enabled: false },
     device_policy: { enabled: false, protected_ipv4: [] },
   }
 }
@@ -200,7 +206,7 @@ function installerSeedConfig(): ControlConfig {
     schema_version: 1, revision: 'installer-seed-revision',
     gateway: { mode: 'isolated_lan', interface: 'en0', lan_ip: '192.168.50.1', lan_prefix_len: 24, upstream_interface: 'en0' },
     dhcp: { enabled: true, range_start: '192.168.50.100', range_end: '192.168.50.200', lease_time: '12h', domain: 'lan', bypass_gateway: '', bypass_dns: [] },
-    dns: { listen: '192.168.50.1', upstream: '127.0.0.1#1053', ipv6: false }, mihomo: { store_fake_ip: true }, transparent: { mode: 'off', strict_route: false, tun_ipv6: 'off' }, local_system_proxy: { enabled: false },
+    dns: { listen: '192.168.50.1', upstream: '127.0.0.1#1053', ipv6: false }, mihomo: { store_fake_ip: true, sniffer_enabled: false }, transparent: { mode: 'off', strict_route: false, tun_ipv6: 'off' }, local_system_proxy: { enabled: false },
     device_policy: { enabled: false, protected_ipv4: [] },
   }
 }
@@ -228,27 +234,54 @@ function gatewayPlanForTest(): GatewayPlan {
   }
 }
 
+function dnsForApp(overrides: Partial<CustomDNSDraft> = {}): CustomDNSDraft {
+  return { schema_version: 1, revision: 'dns-revision', document: { schema_version: 1, enabled: false, yaml: 'hosts: {}\ndns: {}\n' }, desired: true, applied: false, hosts: 0, policies: 0, ...overrides }
+}
+
+function sourceForDNS(): Source {
+  return {
+    id: 'home', name: 'Home', kind: 'mihomo_profile', origin: 'file:home.yaml', digest: 'current', size: 100,
+    valid: true, validation: 'valid', desired: true, applied: true, versions: [], imported_at: '2026-10-18T00:00:00Z',
+    diff: { proxies_added: [], proxies_removed: [], groups_added: [], groups_removed: [], proxy_providers_added: [], proxy_providers_removed: [], rule_providers_added: [], rule_providers_removed: [], rule_count_delta: 0 },
+    inventory: { proxies: [], proxy_providers: [], proxy_groups: [], rule_providers: [], rule_count: 1, terminal_match: true, warnings: [] },
+    overlay_compatible: true,
+  }
+}
+
 describe('OpenSurge app shell', () => {
   const scrollIntoView = vi.fn()
   const scrollTo = vi.fn()
+  const originalShowModal = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'showModal')
+  const originalClose = Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, 'close')
 
   beforeEach(() => {
+    setBrowserSession({ mode: 'local' })
     clearOperations()
     window.history.replaceState({}, '', '/dashboard')
     window.localStorage.clear()
     delete document.documentElement.dataset.theme
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scrollIntoView })
     Object.defineProperty(window, 'scrollTo', { configurable: true, value: scrollTo })
+    Object.defineProperty(HTMLDialogElement.prototype, 'showModal', { configurable: true, value: function(this: HTMLDialogElement) { this.open = true } })
+    Object.defineProperty(HTMLDialogElement.prototype, 'close', { configurable: true, value: function(this: HTMLDialogElement) { this.open = false } })
     Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, value: 2400 })
     scrollIntoView.mockReset()
     scrollTo.mockReset()
     vi.mocked(api.overview).mockResolvedValue(overview)
+    vi.mocked(api.gatewayPlan).mockResolvedValue(gatewayPlanForTest())
     vi.mocked(api.config).mockResolvedValue(configFor('same_wifi_dhcp'))
     vi.mocked(api.sources).mockResolvedValue({ revision: 'config-revision', sources: [] })
     vi.mocked(api.profileOverlay).mockResolvedValue(overlayForApp())
+    vi.mocked(api.customDNS).mockResolvedValue(dnsForApp())
     vi.mocked(api.deviceTraffic).mockResolvedValue({ schema_version: 1, revision: 'r', sampled_at: '2026-07-13T00:00:00Z', scope: 'active_sessions', gateway_local: { ip: '192.168.1.20', mac: '', online: false, active_connections: 0, upload: 0, download: 0, upload_rate: 0, download_rate: 0, identity_source: 'gateway_local', transport: 'tun' }, devices: [], totals: { devices: 0, active_connections: 0, upload: 0, download: 0, upload_rate: 0, download_rate: 0 }, gateway_rates: { upload: 0, download: 0 }, unidentified_device_connections: 0, unclassified_connections: 0, unmatched_connections: 0 })
   })
-  afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals() })
+  afterEach(() => { cleanup(); vi.clearAllMocks(); vi.unstubAllGlobals(); setBrowserSession({ mode: 'local' }); document.querySelector('meta[name="opensurge-desktop-session"]')?.remove() })
+  afterEach(() => {
+    if (originalShowModal) Object.defineProperty(HTMLDialogElement.prototype, 'showModal', originalShowModal)
+    else Reflect.deleteProperty(HTMLDialogElement.prototype, 'showModal')
+    if (originalClose) Object.defineProperty(HTMLDialogElement.prototype, 'close', originalClose)
+    else Reflect.deleteProperty(HTMLDialogElement.prototype, 'close')
+  })
 
   it('keeps the sidebar running when saved configuration is pending', async () => {
     vi.mocked(api.overview).mockResolvedValue({ ...overview, drift: true, doctor_healthy: false,
@@ -308,13 +341,11 @@ describe('OpenSurge app shell', () => {
     }
     vi.stubGlobal('EventSource', TestEventSource)
     vi.mocked(api.overview).mockRejectedValueOnce(new RequestError(401, 'authentication_required', 'expired'))
-    window.sessionStorage.setItem('opensurge-enter-attempted', '1')
 
     render(<App />)
 
     expect(await screen.findByRole('heading', { name: 'Web GUI 与 OpenSurge 的安全连接已过期' })).toBeTruthy()
-    expect(screen.getByText('局域网部署请打开 /enter 重新建立会话；桌面版请从菜单栏重新打开面板。')).toBeTruthy()
-    expect(screen.getByRole('link', { name: '/enter' })).toBeTruthy()
+    expect(screen.getByText('请点击 macOS 菜单栏中的 OpenSurge 图标，然后选择“打开 OpenSurge 面板”。')).toBeTruthy()
     expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
     await waitFor(() => expect(close).toHaveBeenCalled())
   })
@@ -351,6 +382,76 @@ describe('OpenSurge app shell', () => {
     expect(api.setUIPreferences).toHaveBeenCalledWith({ language: 'en' })
     expect(document.documentElement.lang).toBe('en')
     await waitFor(() => expect(window.localStorage.getItem('opensurge-ui-language')).toBe('en'))
+  })
+
+  it('shows remote LAN session actions only inside the expanded quick settings', async () => {
+    setBrowserSession({ mode: 'lan', authenticated: true, local_client: false })
+    render(<App />)
+    const disclosure = await screen.findByRole('button', { name: /^快捷设置：/ })
+    expect(screen.queryByRole('button', { name: '修改管理密码' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '退出登录' })).toBeNull()
+    await userEvent.click(disclosure)
+    const menu = document.getElementById(disclosure.getAttribute('aria-controls')!)!
+    expect(within(menu).getByRole('button', { name: '修改管理密码' })).toBeTruthy()
+    expect(within(menu).getByRole('button', { name: '退出登录' })).toBeTruthy()
+    await userEvent.click(disclosure)
+    expect(screen.queryByRole('button', { name: '修改管理密码' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '退出登录' })).toBeNull()
+  })
+
+  it('uses a dismissible mobile navigation drawer and closes it after choosing a page', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 900px)', addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+    render(<App />)
+    await screen.findByRole('heading', { name: '全屋网关，一眼可见' })
+    const toggle = screen.getByRole('button', { name: '打开导航' })
+    expect(screen.queryByRole('navigation')).toBeNull()
+    await userEvent.click(toggle)
+    const drawer = screen.getByRole('dialog', { name: '页面导航' })
+    expect(document.body.style.overflow).toBe('hidden')
+    expect(within(drawer).getByRole('button', { name: '总览' }).getAttribute('aria-current')).toBe('page')
+    const close = within(drawer).getByRole('button', { name: '关闭导航' })
+    close.focus()
+    await userEvent.tab({ shift: true })
+    expect(document.activeElement).toBe(within(drawer).getByRole('button', { name: /^快捷设置：/ }))
+    await userEvent.tab()
+    expect(document.activeElement).toBe(close)
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.body.style.overflow).toBe('')
+    expect(document.activeElement).toBe(toggle)
+    await userEvent.click(toggle)
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '网络设置' }))
+    expect(window.location.pathname).toBe('/network')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('keeps mobile quick settings and LAN session actions inside the navigation drawer', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 900px)', addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+    setBrowserSession({ mode: 'lan', authenticated: true, local_client: false })
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: '打开导航' }))
+    const drawer = screen.getByRole('dialog', { name: '页面导航' })
+    await userEvent.click(within(drawer).getByRole('button', { name: /^快捷设置：/ }))
+    expect(within(drawer).getByRole('button', { name: '修改管理密码' })).toBeTruthy()
+    expect(within(drawer).getByRole('button', { name: '退出登录' })).toBeTruthy()
+    await userEvent.click(within(drawer).getByRole('button', { name: '关闭导航' }))
+    expect(screen.queryByRole('button', { name: '退出登录' })).toBeNull()
+  })
+
+  it.each(['local browser', 'LAN URL on gateway Mac', 'desktop app'])('hides LAN session actions in the %s', async entry => {
+    setBrowserSession({ mode: entry === 'local browser' ? 'local' : 'lan', authenticated: true, local_client: entry === 'LAN URL on gateway Mac' })
+    if (entry === 'desktop app') {
+      const marker = document.createElement('meta')
+      marker.name = 'opensurge-desktop-session'
+      marker.content = 'local-ui-test'
+      document.head.append(marker)
+    }
+    const { container } = render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: /^快捷设置：/ }))
+    expect(container.querySelector('.lan-session-controls')).toBeNull()
+    expect(screen.queryByRole('button', { name: '修改管理密码' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '退出登录' })).toBeNull()
   })
 
   it('does not restore a stale language while a language save is pending', async () => {
@@ -515,7 +616,7 @@ describe('OpenSurge app shell', () => {
     expect(api.gateway).not.toHaveBeenCalled()
   })
 
-  it('offers one safe cleanup action for a runtime interrupted by reboot', async () => {
+  it.each(['', 'read DHCP leases: invalid line'])('offers reboot cleanup even with device observation error %s', async devicesError => {
     const interrupted = {
       ...overviewFor('same_lan', 'degraded'),
       warnings: ['gateway runtime was interrupted by a system reboot; stop to clean stale state before starting again'],
@@ -523,6 +624,7 @@ describe('OpenSurge app shell', () => {
         ...overview.status,
         gateway: 'degraded',
         runtime_state: 'interrupted' as const,
+        devices_error: devicesError,
         dhcp_enabled: false,
         mihomo: 'stopped',
       },
@@ -625,7 +727,7 @@ describe('OpenSurge app shell', () => {
     expect((screen.getByRole('button', { name: '保存网络配置' }) as HTMLButtonElement).disabled).toBe(true)
     expect(screen.queryByRole('button', { name: '正在保存…' })).toBeNull()
     await act(async () => completeStart())
-    expect(await screen.findByText('旁路由模式已启动。')).toBeTruthy()
+    expect(await screen.findByText('OpenSurge 已完成旁路由模式启动。')).toBeTruthy()
     expect(screen.getByText('启动网关成功')).toBeTruthy()
   })
 
@@ -641,7 +743,8 @@ describe('OpenSurge app shell', () => {
     await userEvent.click(await screen.findByRole('button', { name: '启动旁路由模式' }))
 
     expect(await screen.findByText('启动网关失败')).toBeTruthy()
-    expect(screen.getAllByText('TUN readiness check failed')).toHaveLength(2)
+    expect(screen.getAllByText('TUN readiness check failed')).toHaveLength(1)
+    expect(within(screen.getByRole('complementary', { name: '操作结果通知' })).getByText('TUN readiness check failed')).toBeTruthy()
   })
 
   it('shows a result notification after stopping a directly controlled gateway', async () => {
@@ -657,6 +760,140 @@ describe('OpenSurge app shell', () => {
     expect(api.gateway).toHaveBeenCalledWith('stop')
     expect(waitForOperation).toHaveBeenCalledWith('stop-same-lan')
     expect(await screen.findByText('停止网关成功')).toBeTruthy()
+  })
+
+  it('reports network save success in the shared notification area', async () => {
+    vi.mocked(api.overview).mockResolvedValue(overviewFor('isolated_lan', 'stopped'))
+    vi.mocked(api.config).mockResolvedValue(configFor('isolated_lan'))
+    vi.mocked(api.saveConfig).mockImplementationOnce(async config => ({ ...config, revision: 'saved-network' }))
+    window.history.replaceState({}, '', '/network')
+    render(<App />)
+
+    const address = await screen.findByLabelText('Mac 网关 IPv4')
+    fireEvent.change(address, { target: { value: '192.168.1.21' } })
+    await userEvent.click(screen.getByRole('button', { name: '保存网络配置' }))
+
+    const notifications = await screen.findByRole('complementary', { name: '操作结果通知' })
+    expect(await within(notifications).findByText('网络配置已保存，将在下次启动网关时使用。')).toBeTruthy()
+    expect(screen.getAllByText('网络配置已保存，将在下次启动网关时使用。')).toHaveLength(1)
+    expect(screen.getByText('当前配置已保存')).toBeTruthy()
+    expect(api.gateway).not.toHaveBeenCalled()
+  })
+
+  it('keeps rejected network edits while showing one dismissible validation error', async () => {
+    vi.mocked(api.overview).mockResolvedValue(overviewFor('isolated_lan', 'stopped'))
+    vi.mocked(api.config).mockResolvedValue(configFor('isolated_lan'))
+    vi.mocked(api.saveConfig).mockRejectedValueOnce(new Error('DHCP pool must exclude the gateway address'))
+    window.history.replaceState({}, '', '/network')
+    render(<App />)
+
+    const address = await screen.findByLabelText('Mac 网关 IPv4')
+    fireEvent.change(address, { target: { value: '192.168.1.101' } })
+    await userEvent.click(screen.getByRole('button', { name: '保存网络配置' }))
+
+    const notifications = await screen.findByRole('complementary', { name: '操作结果通知' })
+    expect(await within(notifications).findByText('DHCP pool must exclude the gateway address')).toBeTruthy()
+    expect(screen.getAllByText('DHCP pool must exclude the gateway address')).toHaveLength(1)
+    expect((address as HTMLInputElement).value).toBe('192.168.1.101')
+    expect(screen.getByText('有未保存的修改')).toBeTruthy()
+    await userEvent.click(within(notifications).getByRole('button', { name: '关闭通知：保存网络配置失败' }))
+    expect(screen.queryByText('DHCP pool must exclude the gateway address')).toBeNull()
+  })
+
+  it('distinguishes a saved config from a failed follow-up network check', async () => {
+    vi.mocked(api.overview).mockResolvedValue(overviewFor('same_wifi_dhcp', 'stopped'))
+    vi.mocked(api.saveConfig).mockImplementationOnce(async config => ({ ...config, revision: 'saved-network' }))
+    window.history.replaceState({}, '', '/network')
+    render(<App />)
+    await screen.findByText('当前网络快照')
+    vi.mocked(api.gatewayPlan).mockRejectedValueOnce(new Error('Network snapshot unavailable'))
+    fireEvent.change(screen.getByLabelText('Mac 网关 IPv4'), { target: { value: '192.168.1.21' } })
+    await userEvent.click(screen.getByRole('button', { name: '保存网络配置' }))
+
+    const notifications = await screen.findByRole('complementary', { name: '操作结果通知' })
+    expect(await within(notifications).findByText('网络配置已保存，检查未完成')).toBeTruthy()
+    expect(screen.queryByText('保存网络配置失败')).toBeNull()
+    expect(screen.getByText('当前配置已保存')).toBeTruthy()
+  })
+
+  it('keeps network refill progress on its button and reports failure outside the form', async () => {
+    vi.mocked(api.overview).mockResolvedValue(overviewFor('same_lan', 'stopped'))
+    vi.mocked(api.config).mockResolvedValue(configFor('same_lan'))
+    let rejectDefaults!: (reason: Error) => void
+    vi.mocked(api.networkDefaults).mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectDefaults = reject }))
+    window.history.replaceState({}, '', '/network')
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: '根据当前网络重新填入' }))
+
+    const loading = screen.getByRole('button', { name: '正在读取当前主网络…' })
+    expect(loading.getAttribute('aria-busy')).toBe('true')
+    expect(screen.getAllByText('正在读取当前主网络…')).toHaveLength(1)
+    await act(async () => rejectDefaults(new Error('No active interface')))
+
+    const notifications = await screen.findByRole('complementary', { name: '操作结果通知' })
+    expect(within(notifications).getByText(/无法自动填写当前网络：No active interface/)).toBeTruthy()
+    expect((screen.getByLabelText('Mac 网关 IPv4') as HTMLInputElement).value).toBe('192.168.1.20')
+    expect(screen.getByRole('button', { name: '根据当前网络重新填入' }).getAttribute('aria-busy')).toBe('false')
+  })
+
+  it('groups network plan checks while retaining the takeover blocker', async () => {
+    vi.mocked(api.overview).mockResolvedValue(overviewFor('same_wifi_dhcp', 'stopped'))
+    vi.mocked(api.gatewayPlan).mockResolvedValueOnce({
+      schema_version: 1, revision: 'config-revision', topology: 'same_wifi_dhcp',
+      snapshot: { network_service: 'Wi-Fi', interface: 'en0', ipv4: '192.168.1.20', subnet_mask: '255.255.255.0', router: '192.168.1.1', dns: [], ipv6_default: false },
+      protected_ipv4: [], dhcp_servers: [], warnings: ['Verify the router settings'], blockers: ['Resolve the conflicting DHCP server'],
+    })
+    window.history.replaceState({}, '', '/network')
+    render(<App />)
+
+    const title = await screen.findByText('当前网络检查')
+    const checks = title.closest('details')!
+    expect(checks.open).toBe(false)
+    expect(within(checks).getByText('1 项需处理')).toBeTruthy()
+    expect(within(checks).getByText('1 项提醒')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '保存网络快照与离线恢复卡' }).hasAttribute('disabled')).toBe(true)
+    await userEvent.click(title.closest('summary')!)
+    expect(checks.open).toBe(true)
+    expect(within(checks).getByText('Resolve the conflicting DHCP server')).toBeTruthy()
+    expect(within(checks).getByText('Verify the router settings')).toBeTruthy()
+  })
+
+  it.each(['same_wifi_dhcp', 'same_lan'] as const)('blocks %s takeover and links to custom DNS without locking recovery', async mode => {
+    const status = overviewFor(mode, 'stopped')
+    if (mode === 'same_wifi_dhcp') status.recovery = { stage: 'mac_static', required: true }
+    vi.mocked(api.overview).mockResolvedValue(status)
+    vi.mocked(api.config).mockResolvedValue(configFor(mode))
+    vi.mocked(api.gatewayPlan).mockResolvedValueOnce({ ...gatewayPlanForTest(), topology: mode, dns_conflict: true, blockers: ['dns.nameserver[0]'] })
+    window.history.replaceState({}, '', '/network')
+    render(<App />)
+    const fix = await screen.findByRole('button', { name: '解决 DNS 冲突' })
+    expect(document.querySelector('#gateway-control')?.hasAttribute('disabled')).toBe(true)
+    if (mode === 'same_wifi_dhcp') {
+      expect(screen.queryByText('关闭路由器 DHCP')).toBeNull()
+      expect(screen.getByRole('button', { name: '放弃 DHCP 接管' }).hasAttribute('disabled')).toBe(false)
+    }
+    await userEvent.click(fix)
+    expect(window.location.pathname + window.location.hash).toBe('/sources#custom-dns')
+    await userEvent.click(await screen.findByRole('button', { name: '返回网络设置重新检查' }))
+    await waitFor(() => expect(api.gatewayPlan).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(document.querySelector('#gateway-control')?.hasAttribute('disabled')).toBe(false))
+    expect(api.gateway).not.toHaveBeenCalled()
+    expect(api.applyStatic).not.toHaveBeenCalled()
+  })
+
+  it('shows bound Mac DNS and limits the DHCP snapshot suggestion to IPv4', async () => {
+    vi.mocked(api.overview).mockResolvedValue(overviewFor('same_wifi_dhcp', 'stopped'))
+    vi.mocked(api.config).mockResolvedValue(configFor('same_wifi_dhcp'))
+    const plan = gatewayPlanForTest()
+    plan.snapshot.dns = ['2606:4700:4700::1111', '192.168.1.9']
+    plan.system_dns_adaptations = [{ field: 'dns.nameserver[0]', original: 'system', action: 'bound_captured', effective: '192.168.1.9' }]
+    vi.mocked(api.gatewayPlan).mockResolvedValueOnce(plan)
+    window.history.replaceState({}, '', '/network')
+    render(<App />)
+    expect(await screen.findByText(/主 DNS 沿用接管前的 Mac DNS 192.168.1.9/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: '保存网络快照与离线恢复卡' }).hasAttribute('disabled')).toBe(false)
+    await userEvent.click(screen.getByRole('button', { name: '使用当前网络快照中的路由器与 DNS' }))
+    expect((screen.getByLabelText('直连主路由 DNS') as HTMLInputElement).value).toBe('192.168.1.9')
   })
 
   it('offers DHCP takeover abandonment after the Mac becomes static', async () => {
@@ -703,7 +940,7 @@ describe('OpenSurge app shell', () => {
       dhcp_range_start: '192.168.1.100',
       dhcp_range_end: '192.168.1.189',
       bypass_gateway: '192.168.1.1',
-      bypass_dns: ['192.168.1.1'],
+      bypass_dns: ['192.168.1.1', '2606:4700:4700::1111'],
       warnings: [], blockers: [],
     })
     render(<App />)
@@ -826,7 +1063,7 @@ describe('OpenSurge app shell', () => {
     })
     render(<App />)
     expect(await screen.findByRole('heading', { name: '活跃设备' })).toBeTruthy()
-    expect(screen.getByText('本机 Mac')).toBeTruthy()
+    expect(await screen.findByText('本机 Mac')).toBeTruthy()
     expect(screen.getByText('网关本机 · TUN')).toBeTruthy()
     expect(await screen.findByText('Apple-TV')).toBeTruthy()
     expect(screen.getAllByText('流媒体组 → 美国-02').length).toBeGreaterThan(0)
@@ -901,14 +1138,76 @@ describe('OpenSurge app shell', () => {
     expect(screen.getAllByText('正在运行').length).toBeGreaterThan(0)
   })
 
-  it('allows the client acceptance checkpoint to be explicitly skipped', async () => {
-    vi.mocked(api.overview).mockResolvedValue({ ...overview, status: { ...overview.status, gateway: 'running' }, recovery: { ...overview.recovery, stage: 'gateway_active' } })
+  it.each(['gateway_active', 'client_validated', 'client_validation_skipped'])('stops DHCP takeover directly from %s and shows network recovery', async stage => {
+    let currentOverview = { ...overview, status: { ...overview.status, gateway: 'running' }, recovery: { ...overview.recovery, stage } }
+    vi.mocked(api.overview).mockImplementation(async () => currentOverview)
+    vi.mocked(api.gateway).mockImplementationOnce(async () => {
+      currentOverview = { ...overview, recovery: { ...overview.recovery, stage: 'gateway_stopped_waiting_router_dhcp' } }
+      return { id: 'stop-takeover', kind: 'stop', state: 'running' }
+    })
     vi.spyOn(window, 'confirm').mockReturnValue(true)
+    window.history.replaceState({}, '', '/network#gateway-control')
     render(<App />)
-    await userEvent.click(await screen.findByRole('button', { name: '网络设置' }))
-    await userEvent.click(await screen.findByRole('button', { name: '跳过客户端验收' }))
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('不能把本次运行称为已验收'))
-    expect(api.skipClientValidation).toHaveBeenCalledOnce()
+    const stop = await screen.findByRole('button', { name: '停止 OpenSurge' })
+    await waitFor(() => expect(document.activeElement).toBe(stop))
+    expect(screen.getByText('下一步：检查设备接入').closest('details')?.open).toBe(false)
+    expect(screen.getByText('接管与恢复步骤').closest('details')?.open).toBe(false)
+    expect(screen.queryByRole('button', { name: '跳过客户端验收' })).toBeNull()
+
+    await userEvent.click(stop)
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining('局域网设备可能立即断网'))
+    expect(api.gateway).toHaveBeenCalledWith('stop')
+    expect(waitForOperation).toHaveBeenCalledWith('stop-takeover')
+    expect(api.validateClient).not.toHaveBeenCalled()
+    expect(api.skipClientValidation).not.toHaveBeenCalled()
+    expect(await screen.findByRole('button', { name: '路由器 DHCP 已恢复，执行 OFFER 探测' })).toBeTruthy()
+    expect(screen.getByText('接管与恢复步骤').closest('details')?.open).toBe(true)
+    expect(screen.getByText('停止网关成功')).toBeTruthy()
+  })
+
+  it('keeps takeover running when stop is cancelled or fails', async () => {
+    vi.mocked(api.overview).mockResolvedValue({ ...overview, status: { ...overview.status, gateway: 'running' }, recovery: { ...overview.recovery, stage: 'gateway_active' } })
+    vi.mocked(api.gateway).mockResolvedValueOnce({ id: 'stop-takeover-failed', kind: 'stop', state: 'running' })
+    vi.mocked(waitForOperation).mockRejectedValueOnce(new Error('Network cleanup failed'))
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    window.history.replaceState({}, '', '/network')
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: '停止 OpenSurge' }))
+    expect(api.gateway).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: '停止 OpenSurge' }))
+    expect(await screen.findByText('停止网关失败')).toBeTruthy()
+    expect((screen.getByRole('button', { name: '停止 OpenSurge' }) as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.queryByRole('button', { name: '路由器 DHCP 已恢复，执行 OFFER 探测' })).toBeNull()
+  })
+
+  it('checks a device only on request, keeps confirmations, and allows stopping after a failed check', async () => {
+    let currentOverview = { ...overview, status: { ...overview.status, gateway: 'running' }, recovery: { ...overview.recovery, stage: 'gateway_active' } }
+    vi.mocked(api.overview).mockImplementation(async () => currentOverview)
+    const plan = await api.gatewayPlan(false)
+    vi.mocked(api.gatewayPlan).mockResolvedValueOnce({ ...plan, snapshot: { ...plan.snapshot, ipv6_default: true } })
+    vi.mocked(api.validateClient).mockRejectedValueOnce(new Error('No device DNS query observed')).mockImplementationOnce(async () => {
+      currentOverview = { ...currentOverview, recovery: { ...currentOverview.recovery, stage: 'client_validated' } }
+    })
+    window.history.replaceState({}, '', '/network')
+    render(<App />)
+    await userEvent.click(await screen.findByText('下一步：检查设备接入'))
+    expect(api.validateClient).not.toHaveBeenCalled()
+    const check = screen.getByRole('button', { name: '检查设备接入' }) as HTMLButtonElement
+    await userEvent.type(screen.getByRole('textbox', { name: '设备 IPv4' }), '192.168.1.120')
+    expect(check.disabled).toBe(true)
+    await userEvent.click(screen.getByRole('checkbox', { name: '已在客户端确认默认网关/DNS 为 Mac，且没有显式代理' }))
+    expect(check.disabled).toBe(true)
+    await userEvent.click(screen.getByRole('checkbox', { name: '已知 IPv6 默认路由可能绕过 IPv4 设备策略' }))
+    await userEvent.click(check)
+    expect(api.validateClient).toHaveBeenCalledWith('192.168.1.120', true)
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', 'No device DNS query observed')
+    expect((screen.getByRole('button', { name: '停止 OpenSurge' }) as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.queryByText('已检查')).toBeNull()
+
+    await userEvent.click(check)
+    expect(await screen.findByText('已检查')).toBeTruthy()
+    expect(screen.getByText('下一步：检查设备接入').closest('details')?.open).toBe(false)
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('navigates to the cooperative same-LAN DHCP recovery flow', async () => {
@@ -928,7 +1227,19 @@ describe('OpenSurge app shell', () => {
     expect(window.location.pathname).toBe('/connectivity')
   })
 
+  it('opens network settings from the stopped Connections page without starting the gateway', async () => {
+    const traffic = await api.deviceTraffic()
+    vi.mocked(api.connections).mockResolvedValue({ ...traffic, gateway_totals: traffic.totals, unclassified: { ...traffic.gateway_local, key: 'unclassified', identity_source: 'unclassified' }, connections: [], connection_error: 'connection refused' })
+    window.history.replaceState({}, '', '/connections')
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: '前往网络设置' }))
+    expect(window.location.pathname).toBe('/network')
+    expect(await screen.findByRole('heading', { name: '网络与 DHCP 接管' })).toBeTruthy()
+    expect(api.gateway).not.toHaveBeenCalled()
+  })
+
   it('targets active devices from the tray, including repeated navigation, while retaining per-device connection links', async () => {
+    vi.mocked(api.overview).mockResolvedValue({ ...overview, status: { ...overview.status, gateway: 'running' } })
     const traffic = await api.deviceTraffic()
     vi.mocked(api.connections).mockResolvedValue({ ...traffic, gateway_totals: traffic.totals, unclassified: { ...traffic.gateway_local, key: 'unclassified', identity_source: 'unclassified' }, connections: [] })
     window.history.replaceState({}, '', '/diagnostics')
@@ -953,6 +1264,7 @@ describe('OpenSurge app shell', () => {
   })
 
   it('opens Connections from the dashboard and preserves its device, filters and scroll when returning', async () => {
+    vi.mocked(api.overview).mockResolvedValue({ ...overview, status: { ...overview.status, gateway: 'running' } })
     const traffic = await api.deviceTraffic()
     vi.mocked(api.connections).mockResolvedValue({ ...traffic, gateway_totals: traffic.totals, unclassified: { ...traffic.gateway_local, key: 'unclassified', identity_source: 'unclassified' }, connections: [] })
     render(<App />)
@@ -970,6 +1282,22 @@ describe('OpenSurge app shell', () => {
     expect(new URLSearchParams(window.location.search).get('owner')).toBe('gateway-local')
     await waitFor(() => expect(scrollTo).toHaveBeenLastCalledWith({ top: 420, behavior: 'instant' }))
     Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 })
+  })
+
+  it.each(['applying_static', 'review_required'])('requires explicit review for %s without losing the old network data', async stage => {
+    vi.mocked(api.overview).mockResolvedValue({ ...overview, recovery: { ...overview.recovery, stage } })
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: '网络设置' }))
+    const archive = await screen.findByRole('button', { name: '已手动核对，归档恢复资料' })
+    expect(screen.queryByRole('button', { name: '放弃恢复并销毁资料' })).toBeNull()
+    if (stage === 'applying_static') expect(await screen.findByRole('button', { name: '重新设置并核对固定 IPv4' })).toBeTruthy()
+    await userEvent.click(archive)
+    expect(api.archiveRecovery).not.toHaveBeenCalled()
+    await userEvent.click(archive)
+    expect(api.archiveRecovery).toHaveBeenCalledOnce()
+    expect(api.restoreMacDHCP).not.toHaveBeenCalled()
+    expect(api.applyStatic).not.toHaveBeenCalled()
   })
 
   it('shows, links, downloads, and can discard the prepared recovery card', async () => {
@@ -1136,6 +1464,8 @@ describe('OpenSurge app shell', () => {
     expect(advanced.open).toBe(true)
     expect(within(advanced).getByLabelText('上游 DNS')).toBeTruthy()
     expect(within(advanced).getByLabelText('透明代理模式')).toBeTruthy()
+    expect(within(advanced).getByLabelText('TUN 协议栈').hasAttribute('disabled')).toBe(true)
+    expect(within(advanced).getByText(/当前后台服务未提供协议栈/)).toBeTruthy()
     expect(within(advanced).getByText('OpenSurge 会保留并合并：')).toBeTruthy()
     expect(within(advanced).getByText('OpenSurge 自主管理，不保留导入值：')).toBeTruthy()
     const persistence = within(advanced).getByRole('checkbox', { name: '重启后保留 fake-IP 映射' })
@@ -1143,7 +1473,127 @@ describe('OpenSurge app shell', () => {
     await userEvent.click(persistence)
     await userEvent.click(screen.getByRole('button', { name: '保存网络配置' }))
 
-    await waitFor(() => expect(api.saveConfig).toHaveBeenCalledWith(expect.objectContaining({ mihomo: { store_fake_ip: false } })))
+    await waitFor(() => expect(api.saveConfig).toHaveBeenCalledWith(expect.objectContaining({ mihomo: { store_fake_ip: false, sniffer_enabled: false } })))
+    expect(vi.mocked(api.saveConfig).mock.calls[0][0].transparent).not.toHaveProperty('tun_stack')
+  })
+
+  it('opens the locked advanced TUN field from failed recovery without triggering a network action', async () => {
+    const active = overviewFor('same_lan', 'degraded')
+    vi.mocked(api.overview).mockResolvedValue({
+      ...active, status: { ...active.status, runtime_state: 'active', tun: 'unknown' },
+      mihomo_recovery: { state: 'failed', reason: 'process_missing' },
+    })
+    const config = configFor('same_lan')
+    config.transparent.tun_stack = 'mixed'
+    vi.mocked(api.config).mockResolvedValue(config)
+    window.history.replaceState({}, '', '/connectivity')
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: '查看 TUN 协议栈设置' }))
+    expect(window.location.pathname + window.location.hash).toBe('/network#tun-stack')
+    const stack = await screen.findByRole('combobox', { name: 'TUN 协议栈' })
+    expect(stack.closest('details')?.open).toBe(true)
+    expect(stack.hasAttribute('disabled')).toBe(true)
+    expect(document.activeElement).toBe(stack.closest('#tun-stack'))
+    expect(screen.getByText('已保存 mixed · 运行栈未确认')).toBeTruthy()
+    expect(screen.getByText(/停止网关会中断现有连接/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: '停止旁路由模式' }).hasAttribute('disabled')).toBe(false)
+    expect(api.gateway).not.toHaveBeenCalled()
+    expect(api.saveConfig).not.toHaveBeenCalled()
+  })
+
+  it('only updates the saved stack on save and waits for an explicit gateway start', async () => {
+    const config = configFor('same_lan')
+    config.transparent.tun_stack = 'mixed'
+    vi.mocked(api.config).mockResolvedValue(config)
+    vi.mocked(api.overview).mockResolvedValue(overviewFor('same_lan', 'stopped'))
+    vi.mocked(api.saveConfig).mockImplementationOnce(async value => ({ ...value, revision: 'new-stack' }))
+    window.history.replaceState({}, '', '/network#tun-stack')
+    render(<App />)
+    const stack = await screen.findByRole('combobox', { name: 'TUN 协议栈' })
+    expect(document.activeElement).toBe(stack)
+    await userEvent.click(stack)
+    expect(screen.getAllByRole('option').map(item => item.dataset.value)).toEqual(['mixed', 'gvisor'])
+    await userEvent.click(screen.getByRole('option', { name: 'gVisor' }))
+    expect(screen.getByText('已保存 mixed · TUN 未运行')).toBeTruthy()
+    const start = screen.getByRole('button', { name: '启动旁路由模式' })
+    expect(start.hasAttribute('disabled')).toBe(true)
+    expect(api.saveConfig).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: '保存网络配置' }))
+    expect(api.saveConfig).toHaveBeenCalledWith(expect.objectContaining({ transparent: { ...config.transparent, tun_stack: 'gvisor' } }))
+    expect(await screen.findByText('已保存 gvisor · TUN 未运行')).toBeTruthy()
+    expect(start.hasAttribute('disabled')).toBe(false)
+    expect(api.gateway).not.toHaveBeenCalled()
+  })
+
+  it('keeps system when TUN is disabled, then offers it again when re-enabled', async () => {
+    const config = configFor('isolated_lan')
+    config.transparent.tun_stack = 'system'
+    vi.mocked(api.config).mockResolvedValue(config)
+    vi.mocked(api.overview).mockResolvedValue(overviewFor('isolated_lan', 'stopped'))
+    vi.mocked(api.saveConfig).mockImplementationOnce(async value => ({ ...value, revision: 'tun-off' }))
+    window.history.replaceState({}, '', '/network#tun-stack')
+    render(<App />)
+    const stack = await screen.findByRole('combobox', { name: 'TUN 协议栈' })
+    expect(stack.textContent).toContain('system')
+    const mode = screen.getByRole('combobox', { name: '透明代理模式' })
+    await selectOption(mode, 'off')
+    expect(stack.hasAttribute('disabled')).toBe(true)
+    await userEvent.click(screen.getByRole('button', { name: '保存网络配置' }))
+    expect(api.saveConfig).toHaveBeenCalledWith(expect.objectContaining({ transparent: expect.objectContaining({ mode: 'off', tun_stack: 'system' }) }))
+    await selectOption(mode, 'tun')
+    await selectOption(stack, 'gvisor')
+    await selectOption(stack, 'system')
+    expect(stack.textContent).toContain('system')
+  })
+
+  it('keeps the TUN stack locked until DHCP restoration is complete', async () => {
+    const config = configFor('same_wifi_dhcp')
+    config.transparent.tun_stack = 'mixed'
+    vi.mocked(api.config).mockResolvedValue(config)
+    vi.mocked(api.overview).mockResolvedValue({ ...overview, recovery: { ...overview.recovery, stage: 'router_dhcp_restored' } })
+    window.history.replaceState({}, '', '/network#tun-stack')
+    render(<App />)
+    const stack = await screen.findByRole('combobox', { name: 'TUN 协议栈' })
+    expect(stack.hasAttribute('disabled')).toBe(true)
+    expect(screen.getByText(/完成 DHCP 恢复/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: '保存网络配置' }).hasAttribute('disabled')).toBe(true)
+    vi.mocked(api.overview).mockResolvedValue(overviewFor('same_wifi_dhcp', 'stopped'))
+    await userEvent.click(screen.getByRole('button', { name: '将 Mac 恢复为自动 DHCP' }))
+    await waitFor(() => expect(stack.hasAttribute('disabled')).toBe(false))
+    expect(api.gateway).not.toHaveBeenCalled()
+    expect(api.saveConfig).not.toHaveBeenCalled()
+  })
+
+  it('distinguishes saved and observed TUN stacks in English', async () => {
+    const config = configFor('same_lan')
+    config.transparent.tun_stack = 'gvisor'
+    vi.mocked(api.config).mockResolvedValue(config)
+    const active = overviewFor('same_lan', 'running')
+    vi.mocked(api.overview).mockResolvedValue({
+      ...active, ui_preferences: { schema_version: 1, language: 'en' },
+      status: { ...active.status, tun: 'ready', tun_stack: 'mixed', mihomo: 'running' },
+    })
+    window.history.replaceState({}, '', '/network#tun-stack')
+    render(<App />)
+    const stack = await screen.findByRole('combobox', { name: 'TUN stack' })
+    expect(stack.hasAttribute('disabled')).toBe(true)
+    expect(screen.getByText('Saved gvisor · Active mixed')).toBeTruthy()
+    expect(stack.closest('details')?.textContent).not.toMatch(/[\u3400-\u9fff]/)
+  })
+
+  it.each([false, true])('saves the Sniffer master switch from enabled=%s and retains fake-IP persistence', async enabled => {
+    const saved = await api.config()
+    vi.mocked(api.config).mockResolvedValue({ ...saved, mihomo: { ...saved.mihomo, sniffer_enabled: enabled } })
+    vi.mocked(api.saveConfig).mockImplementation(async config => ({ ...config, revision: 'updated-revision' }))
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: '网络设置' }))
+    await userEvent.click(screen.getByText('高级 Mihomo / DNS 设置').closest('summary')!)
+    const sniffer = screen.getByRole('checkbox', { name: '启用 Sniffer' })
+    expect((sniffer as HTMLInputElement).checked).toBe(enabled)
+    await userEvent.click(sniffer)
+    await userEvent.click(screen.getByRole('button', { name: '保存网络配置' }))
+    await waitFor(() => expect(api.saveConfig).toHaveBeenCalledWith(expect.objectContaining({ mihomo: { store_fake_ip: true, sniffer_enabled: !enabled } })))
+    expect((sniffer as HTMLInputElement).checked).toBe(!enabled)
   })
 
   it('shows the fixed IPv4 readback warning during recovery step 2', async () => {
@@ -1188,6 +1638,29 @@ describe('OpenSurge app shell', () => {
     expect(manual.getAttribute('aria-expanded')).toBe('false')
     expect(detail?.getAttribute('aria-hidden')).toBe('true')
     expect(detail?.classList.contains('open')).toBe(false)
+  })
+
+  it('switches DHCP takeover to same-LAN while retaining main-router devices', async () => {
+    const current = { ...configFor('same_wifi_dhcp'), device_policy: { enabled: true, protected_ipv4: [] } }
+    vi.mocked(api.overview).mockResolvedValue(overviewFor('same_wifi_dhcp', 'stopped'))
+    vi.mocked(api.config).mockResolvedValue(current)
+    vi.mocked(api.devicePolicy).mockResolvedValue({ schema_version: 1, revision: 'policy-r', policy: {
+      devices: [{ id: 'console', mac: 'aa:bb:cc:dd:ee:05', ipv4: '192.168.1.190', profile: 'home', gateway_target: 'upstream_router', egress_mode: 'dedicated' }],
+      profiles: [{ id: 'home', default_policies: ['DIRECT'], rules: [] }], templates: [], rule_sets: [],
+    } })
+    vi.mocked(api.saveConfig).mockImplementation(async config => ({ ...config, revision: 'updated-revision' }))
+    render(<App />)
+
+    await userEvent.click(await screen.findByRole('button', { name: '网络设置' }))
+    await userEvent.click(screen.getByRole('button', { name: /旁路由模式/ }))
+    await userEvent.click(screen.getByRole('button', { name: '保存网络配置' }))
+
+    await waitFor(() => expect(api.saveConfig).toHaveBeenCalledWith(expect.objectContaining({
+      gateway: expect.objectContaining({ mode: 'same_lan' }),
+      dhcp: expect.objectContaining({ enabled: false }),
+    })))
+    expect(api.saveDevicePolicy).not.toHaveBeenCalled()
+    expect(screen.queryByText(/请先在设备页将这些设备切回 OpenSurge/)).toBeNull()
   })
 
   it('switches from same-LAN to DHCP without a migration dialog when every device already has a MAC', async () => {
@@ -1292,6 +1765,25 @@ describe('OpenSurge app shell', () => {
     expect(screen.getByText(/保存不会立即改动网络/)).toBeTruthy()
     expect(screen.getByText('有未保存的修改')).toBeTruthy()
     expect(screen.getByRole('button', { name: '保存网络配置' })).toBeTruthy()
+  })
+
+  it('saves the Mac IPv6 opt-out independently of DNS and downstream IPv6', async () => {
+    const base = configFor('isolated_lan')
+    const current = { ...base, transparent: { ...base.transparent, tun_ipv6: 'always' as const }, dns: { ...base.dns, ipv6: true } }
+    vi.mocked(api.overview).mockResolvedValue(overviewFor('isolated_lan', 'stopped'))
+    vi.mocked(api.config).mockResolvedValue(current)
+    vi.mocked(api.saveConfig).mockImplementation(async config => ({ ...config, revision: 'updated-revision' }))
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: '网络设置' }))
+    const toggle = await screen.findByRole('checkbox', { name: '接管 Mac 本机 IPv6' })
+    expect((toggle as HTMLInputElement).checked).toBe(true)
+    await userEvent.click(toggle)
+    await userEvent.click(screen.getByRole('button', { name: '保存网络配置' }))
+    await waitFor(() => expect(api.saveConfig).toHaveBeenCalled())
+    const saved = vi.mocked(api.saveConfig).mock.calls[0][0]
+    expect(saved.transparent.mac_tun_ipv6).toBe(false)
+    expect(saved.transparent.tun_ipv6).toBe('always')
+    expect(saved.dns).toEqual(current.dns)
   })
 
   it('saves the downstream IPv6 card without changing IPv4 settings', async () => {
@@ -1417,6 +1909,98 @@ describe('OpenSurge app shell', () => {
     expect(within(ipv6Card).getByText('已接管')).toBeTruthy()
   })
 
+  it('confirms source deletion, supports cancellation, and removes the deleted card', async () => {
+    const source = { ...sourceForDNS(), desired: false, applied: false }
+    vi.mocked(api.sources).mockResolvedValue({ revision: 'sources-r1', sources: [source] })
+    vi.mocked(api.deleteSource).mockImplementation(async () => {
+      vi.mocked(api.sources).mockResolvedValue({ revision: 'sources-r1', sources: [] })
+      return { deleted: source.id }
+    })
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: '代理与规则源' }))
+    await userEvent.click(await screen.findByRole('button', { name: '删除来源 Home' }))
+    let dialog = screen.getByRole('dialog', { name: '删除来源“Home”？' })
+    expect(within(dialog).getByText(/全部历史快照及保存的订阅地址/)).toBeTruthy()
+    await userEvent.click(within(dialog).getByRole('button', { name: '取消' }))
+    expect(api.deleteSource).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: '删除来源 Home' }))
+    fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(api.deleteSource).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: '删除来源 Home' }))
+    dialog = screen.getByRole('dialog', { name: '删除来源“Home”？' })
+    await userEvent.click(within(dialog).getByRole('button', { name: '确认删除来源' }))
+    expect(api.deleteSource).toHaveBeenCalledExactlyOnceWith('home', 'sources-r1')
+    expect(await screen.findByText('尚未导入任何来源')).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.getByText('已删除来源“Home”及其历史快照。')).toBeTruthy()
+    const notifications = screen.getByRole('complementary', { name: '操作结果通知' })
+    expect(within(notifications).getByText('来源已删除')).toBeTruthy()
+    expect(within(notifications).queryByText('草稿已导入')).toBeNull()
+    expect(api.applySource).not.toHaveBeenCalled()
+  })
+
+  it('keeps deletion successful when the source list cannot be refreshed', async () => {
+    const source = { ...sourceForDNS(), desired: false, applied: false }
+    vi.mocked(api.sources).mockResolvedValue({ revision: 'sources-r1', sources: [source] })
+    vi.mocked(api.deleteSource).mockResolvedValue({ deleted: source.id })
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: '代理与规则源' }))
+    await userEvent.click(await screen.findByRole('button', { name: '删除来源 Home' }))
+    vi.mocked(api.sources).mockRejectedValue(new Error('source list unavailable'))
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '确认删除来源' }))
+    expect(await screen.findByText('来源列表未能更新')).toBeTruthy()
+    expect(screen.getByText('source list unavailable')).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'Home' })).toBeNull()
+    const notifications = screen.getByRole('complementary', { name: '操作结果通知' })
+    expect(within(notifications).getByText('来源已删除')).toBeTruthy()
+    expect(within(notifications).queryByRole('alert')).toBeNull()
+    expect(api.deleteSource).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a failed deletion available for retry and prevents repeated submission', async () => {
+    vi.mocked(api.sources).mockResolvedValue({ revision: 'sources-r1', sources: [{ ...sourceForDNS(), desired: false, applied: false, valid: false }] })
+    let rejectDelete!: (error: Error) => void
+    vi.mocked(api.deleteSource).mockImplementationOnce(() => new Promise((_, reject) => { rejectDelete = reject }))
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: '代理与规则源' }))
+    await userEvent.click(await screen.findByRole('button', { name: '删除来源 Home' }))
+    const dialog = screen.getByRole('dialog', { name: '删除来源“Home”？' })
+    await userEvent.click(within(dialog).getByRole('button', { name: '确认删除来源' }))
+    const deleting = within(dialog).getByRole('button', { name: '正在删除…' }) as HTMLButtonElement
+    expect(deleting.disabled).toBe(true)
+    fireEvent(dialog, new Event('cancel', { cancelable: true }))
+    expect(screen.getByRole('dialog')).toBe(dialog)
+    await userEvent.click(deleting)
+    expect(api.deleteSource).toHaveBeenCalledTimes(1)
+    await act(async () => rejectDelete(new Error('source cleanup failed')))
+    expect(within(dialog).getByRole('alert').textContent).toContain('source cleanup failed')
+    expect((within(dialog).getByRole('button', { name: '确认删除来源' }) as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.getByRole('heading', { name: 'Home' })).toBeTruthy()
+    vi.mocked(api.deleteSource).mockImplementationOnce(async () => {
+      vi.mocked(api.sources).mockResolvedValue({ revision: 'sources-r1', sources: [] })
+      return { deleted: 'home' }
+    })
+    await userEvent.click(within(dialog).getByRole('button', { name: '确认删除来源' }))
+    expect(await screen.findByText('尚未导入任何来源')).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByText('source cleanup failed')).toBeNull()
+    expect(screen.getByText('来源已删除')).toBeTruthy()
+    expect(api.deleteSource).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(['desired', 'applied', 'historical desired', 'historical applied'])('protects the %s source version from deletion', async state => {
+    const source = { ...sourceForDNS(), desired: state === 'desired', applied: state === 'applied' }
+    if (state.startsWith('historical')) source.versions = [{ digest: 'old', size: 50, valid: true, imported_at: source.imported_at, desired: state === 'historical desired', applied: state === 'historical applied' }]
+    vi.mocked(api.sources).mockResolvedValue({ revision: 'sources-r1', sources: [source] })
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: '代理与规则源' }))
+    const button = await screen.findByRole('button', { name: '删除来源 Home' }) as HTMLButtonElement
+    expect(button.disabled).toBe(true)
+    expect(screen.getByText('此来源或历史版本正在使用，请先应用其他来源再删除。')).toBeTruthy()
+  })
+
   it('imports an HTTPS source as a draft', async () => {
     vi.mocked(api.importURL).mockImplementationOnce(() => new Promise<Source>(() => {}))
     render(<App />)
@@ -1443,7 +2027,22 @@ describe('OpenSurge app shell', () => {
     expect(sourceLibrary && overlayPanel && Boolean(sourceLibrary.compareDocumentPosition(overlayPanel) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true)
     const file = new File(['proxies: []\nrules:\n  - MATCH,DIRECT\n'], 'home.yaml', { type: 'text/yaml' })
 
-    fireEvent.dragEnter(dropzone, { dataTransfer: { files: [file] } })
+    // Wails' document-level listeners reject file drops when native file drop
+    // is disabled. Reproduce that bubbling before dispatching the drop itself.
+    const rejectNativeDrop = (event: DragEvent) => { if (event.dataTransfer) event.dataTransfer.dropEffect = 'none' }
+    const dragListeners = new AbortController()
+    document.documentElement.addEventListener('dragenter', rejectNativeDrop, { signal: dragListeners.signal })
+    document.documentElement.addEventListener('dragover', rejectNativeDrop, { signal: dragListeners.signal })
+    const dataTransfer = { types: ['Files'], dropEffect: 'none', files: [] }
+    try {
+      fireEvent.dragEnter(dropzone, { dataTransfer })
+      expect(dataTransfer.dropEffect).toBe('copy')
+      dataTransfer.dropEffect = 'none'
+      fireEvent.dragOver(dropzone, { dataTransfer })
+      expect(dataTransfer.dropEffect).toBe('copy')
+    } finally {
+      dragListeners.abort()
+    }
     expect(dropzone.classList.contains('drag-active')).toBe(true)
     expect(screen.getByText('松开即可导入')).toBeTruthy()
     fireEvent.drop(dropzone, { dataTransfer: { files: [file] } })
@@ -1501,7 +2100,10 @@ describe('OpenSurge app shell', () => {
     await screen.findByRole('heading', { name: '全屋网关，一眼可见' })
     await userEvent.click(screen.getByRole('button', { name: '代理与规则源' }))
     await userEvent.click(await screen.findByRole('button', { name: '刷新草稿' }))
-    expect(await screen.findByText('Home 已刷新；新内容已保存为草稿。')).toBeTruthy()
+    const notifications = await screen.findByRole('complementary', { name: '操作结果通知' })
+    expect(within(notifications).getByText('Home 已刷新；新内容已保存为草稿。')).toBeTruthy()
+    expect(document.querySelector('.source-feedback')).toBeNull()
+    expect(api.applySource).not.toHaveBeenCalled()
   })
 
   it('shows managed snapshot actions and reveals an exported editable copy in Finder', async () => {
@@ -1565,6 +2167,172 @@ describe('OpenSurge app shell', () => {
     expect(screen.getByText('应用并重载网关成功')).toBeTruthy()
   })
 
+  it('keeps only DNS status in Network and opens the independent editor in Sources', async () => {
+    vi.mocked(api.customDNS).mockResolvedValue(dnsForApp({ desired: false, hosts: 1 }))
+    window.history.replaceState({}, '', '/network')
+    render(<App />)
+    const summary = await screen.findByRole('region', { name: '自定义 DNS 状态' })
+    await within(summary).findByText('未应用修改')
+    expect(screen.queryByLabelText('自定义 DNS YAML')).toBeNull()
+    await userEvent.click(within(summary).getByRole('button', { name: '管理自定义 DNS' }))
+    expect(window.location.pathname + window.location.hash).toBe('/sources#custom-dns')
+    const editor = await screen.findByRole('textbox', { name: '自定义 DNS YAML' })
+    expect(editor.closest('details')?.open).toBe(true)
+    const overlayCard = screen.getByRole('heading', { name: '高级：全局附加配置' }).closest('details')
+    expect(overlayCard?.contains(editor)).toBe(false)
+    expect(document.activeElement).toBe(document.querySelector('#custom-dns summary'))
+    expect(api.applySource).not.toHaveBeenCalled()
+    expect(api.gateway).not.toHaveBeenCalled()
+  })
+
+  it('keeps the conflicting subscription as a preview target without applying another source', async () => {
+    const target = { ...sourceForDNS(), id: 'other', name: 'Other', digest: 'other-digest', applied: false, desired: false, overlay_compatible: false, overlay_validation: 'local_system_dns cannot use system' }
+    const active = { ...sourceForDNS(), system_dns_adaptations: [{ field: 'dns.fallback[0]', action: 'removed_fallback' as const, original: 'system' }] }
+    vi.mocked(api.sources).mockResolvedValue({ revision: 'config-revision', sources: [active, target] })
+    vi.mocked(api.customDNS).mockResolvedValue(dnsForApp({ desired: false }))
+    vi.mocked(api.previewCustomDNS).mockResolvedValue({
+      changes: [], managed_changes: [], warnings: [], blockers: [], dns_references: [],
+      final_yaml: 'nameserver: [9.9.9.9]', base_yaml: '', overlay_yaml: '', custom_yaml: '', mac_ready: true, downstream_ready: true,
+    })
+    window.history.replaceState({}, '', '/sources')
+    render(<App />)
+    await screen.findByText('DNS 配置冲突')
+    expect(screen.queryByText('附加配置冲突')).toBeNull()
+    await userEvent.click(screen.getByText('查看 DNS 冲突详情'))
+    expect(screen.getByText(target.overlay_validation)).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: '前往自定义 DNS 处理' }))
+    expect(screen.getByText(/已移除仅含系统解析器的 fallback/)).toBeTruthy()
+    expect(screen.getByText('正在预览「Other」的 DNS')).toBeTruthy()
+    expect(screen.queryByText('校验并保存到下次启动')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: '完全替代订阅 DNS' }))
+    expect(screen.getByRole('note').textContent).toContain('对所有订阅生效')
+    expect(screen.getByText(/省略 dns.nameserver 时将使用 1.1.1.1 和 8.8.8.8/)).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: '预览' }))
+    await screen.findByText('最终 DNS 配置 · Other')
+    expect(api.previewCustomDNS).toHaveBeenCalledWith(expect.objectContaining({ mode: 'replace' }), { id: target.id, name: target.name, digest: target.digest })
+    await userEvent.click(screen.getByRole('button', { name: '返回来源列表' }))
+    expect(document.activeElement?.id).toBe('source-other')
+    expect(screen.queryByText('最终 DNS 配置 · Other')).toBeNull()
+    expect(api.applySource).not.toHaveBeenCalled()
+    expect(api.saveCustomDNS).not.toHaveBeenCalled()
+  })
+
+  it.each([true, false])('shows replacement default upstreams before applying only if omitted=%s', async omitted => {
+    vi.mocked(api.sources).mockResolvedValue({ revision: 'config-revision', sources: [{ ...sourceForDNS(), applied: false }] })
+    vi.mocked(api.customDNS).mockResolvedValue(dnsForApp({
+      desired: false, uses_default_upstreams: omitted,
+      document: { schema_version: 1, enabled: true, mode: 'replace', yaml: omitted ? 'dns: {}' : 'dns: {nameserver: [9.9.9.9]}' },
+    }))
+    window.history.replaceState({}, '', '/sources#custom-dns')
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: '校验并保存到下次启动' }))
+    const warning = within(screen.getByRole('dialog')).queryByText(/未指定 dns.nameserver，将使用 1.1.1.1 和 8.8.8.8/)
+    expect(Boolean(warning)).toBe(omitted)
+    expect(api.applySource).not.toHaveBeenCalled()
+  })
+
+  it.each([true, false])('reapplies an active source for pending DNS enabled=%s and refreshes both states', async enabled => {
+    const source = sourceForDNS()
+    let dns = dnsForApp({ desired: false, document: { schema_version: 1, enabled, yaml: 'hosts: {}\ndns: {}\n' } })
+    vi.mocked(api.customDNS).mockImplementation(async () => dns)
+    vi.mocked(api.sources).mockResolvedValue({ revision: 'config-revision', sources: [source] })
+    vi.mocked(api.overview).mockResolvedValue({ ...overview, status: { ...overview.status, gateway: 'running' } })
+    vi.mocked(api.applySource).mockImplementation(async () => { dns = { ...dns, desired: true, applied: true }; return source })
+    window.history.replaceState({}, '', '/sources')
+    render(<App />)
+    const apply = await screen.findByRole('button', { name: '应用配置与 DNS 并重载' })
+    expect((apply as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.getByText('自定义 DNS 待应用')).toBeTruthy()
+    await userEvent.click(apply)
+    expect(api.applySource).not.toHaveBeenCalled()
+    const dialog = screen.getByRole('dialog', { name: '应用来源、附加配置与自定义 DNS 并重载网关？' })
+    await userEvent.click(within(dialog).getByRole('button', { name: '确认应用并重载' }))
+    await waitFor(() => expect(api.applySource).toHaveBeenCalledWith('home', 'config-revision'))
+    await waitFor(() => expect(screen.queryByText('自定义 DNS 待应用')).toBeNull())
+    expect((await screen.findByRole('button', { name: '已运行' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(document.querySelector('#custom-dns summary')?.textContent).toContain('已应用')
+  })
+
+  it('saves pending DNS to the next start without starting a stopped gateway', async () => {
+    const source = { ...sourceForDNS(), applied: false }
+    let dns = dnsForApp({ desired: false, document: { schema_version: 1, enabled: true, yaml: 'dns: {}' } })
+    vi.mocked(api.customDNS).mockImplementation(async () => dns)
+    vi.mocked(api.sources).mockResolvedValue({ revision: 'config-revision', sources: [source] })
+    vi.mocked(api.applySource).mockImplementation(async () => { dns = { ...dns, desired: true }; return source })
+    window.history.replaceState({}, '', '/sources#custom-dns')
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: '校验并保存到下次启动' }))
+    await userEvent.click(screen.getByRole('button', { name: '确认设为下次启动版本' }))
+    await waitFor(() => expect(screen.getByText('已保存，待启动')).toBeTruthy())
+    expect(api.gateway).not.toHaveBeenCalled()
+    expect(await screen.findByRole('button', { name: '前往网络设置启动' })).toBeTruthy()
+  })
+
+  it('marks a saved DNS edit pending and preserves it when applying fails', async () => {
+    vi.mocked(api.sources).mockResolvedValue({ revision: 'config-revision', sources: [sourceForDNS()] })
+    vi.mocked(api.overview).mockResolvedValue({ ...overview, status: { ...overview.status, gateway: 'running' } })
+    vi.mocked(api.customDNS).mockResolvedValue(dnsForApp({ applied: true }))
+    vi.mocked(api.saveCustomDNS).mockImplementation(async document => dnsForApp({ document, revision: 'dns-next', desired: false }))
+    vi.mocked(api.applySource).mockRejectedValue(new Error('candidate validation failed'))
+    window.history.replaceState({}, '', '/sources#custom-dns')
+    render(<App />)
+    const editor = await screen.findByRole('textbox', { name: '自定义 DNS YAML' })
+    await userEvent.click(screen.getByLabelText('启用自定义 DNS'))
+    fireEvent.change(editor, { target: { value: 'hosts: {nas.home.arpa: 192.0.2.10}' } })
+    await userEvent.click(screen.getByRole('button', { name: '保存草稿' }))
+    await screen.findByText('自定义 DNS 待应用')
+    expect(api.applySource).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: '校验并应用自定义 DNS' }))
+    await userEvent.click(screen.getByRole('button', { name: '确认应用并重载' }))
+    await within(screen.getByRole('complementary', { name: '操作结果通知' })).findByText('candidate validation failed')
+    expect((editor as HTMLTextAreaElement).value).toBe('hosts: {nas.home.arpa: 192.0.2.10}')
+    expect(screen.getByText('自定义 DNS 待应用')).toBeTruthy()
+  })
+
+  it.each([false, true])('uses network startup without selecting an unrelated source (refreshed=%s)', async refreshed => {
+    const source = sourceForDNS()
+    vi.mocked(api.sources).mockResolvedValue({ revision: 'config-revision', sources: refreshed ? [{ ...source, digest: 'new-draft', desired: false, applied: false, versions: [{ digest: source.digest, size: 100, valid: true, validation: 'valid', imported_at: source.imported_at, desired: true, applied: true }] }] : [] })
+    vi.mocked(api.customDNS).mockResolvedValue(dnsForApp({ desired: false }))
+    window.history.replaceState({}, '', '/sources#custom-dns')
+    render(<App />)
+    await userEvent.click(await screen.findByRole('button', { name: '前往网络设置启动' }))
+    expect(window.location.pathname + window.location.hash).toBe('/network#gateway-control')
+    expect(api.applySource).not.toHaveBeenCalled()
+    expect(api.gateway).not.toHaveBeenCalled()
+  })
+
+  it('protects unsaved DNS edits when navigating away and keeps application disabled', async () => {
+    vi.mocked(api.sources).mockResolvedValue({ revision: 'config-revision', sources: [sourceForDNS()] })
+    vi.mocked(api.customDNS).mockResolvedValue(dnsForApp({ desired: false }))
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    window.history.replaceState({}, '', '/sources#custom-dns')
+    render(<App />)
+    const editor = await screen.findByRole('textbox', { name: '自定义 DNS YAML' })
+    fireEvent.change(editor, { target: { value: 'hosts: {nas.home.arpa: 192.0.2.20}' } })
+    expect((screen.getByRole('button', { name: '保存配置与 DNS 到下次启动' }) as HTMLButtonElement).disabled).toBe(true)
+    await userEvent.click(screen.getByRole('button', { name: '网络设置' }))
+    expect(confirm).toHaveBeenCalledWith('自定义 DNS 还有未保存的修改，确定离开并放弃这些修改吗？')
+    expect(window.location.pathname).toBe('/sources')
+    expect((editor as HTMLTextAreaElement).value).toContain('192.0.2.20')
+    confirm.mockRestore()
+  })
+
+  it('keeps Sources available when DNS loading fails and can retry in place', async () => {
+    vi.mocked(api.sources).mockResolvedValue({ revision: 'config-revision', sources: [{ ...sourceForDNS(), desired: false, applied: false }] })
+    vi.mocked(api.customDNS).mockRejectedValue(new Error('DNS draft temporarily unavailable'))
+    window.history.replaceState({}, '', '/sources#custom-dns')
+    render(<App />)
+    await screen.findByText('DNS draft temporarily unavailable')
+    expect(screen.getByRole('heading', { name: 'Home' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: '高级：全局附加配置' })).toBeTruthy()
+    expect((screen.getByRole('button', { name: '设为下次启动版本' }) as HTMLButtonElement).disabled).toBe(true)
+    vi.mocked(api.customDNS).mockResolvedValue(dnsForApp())
+    await userEvent.click(screen.getByRole('button', { name: '重新载入草稿' }))
+    await screen.findByRole('textbox', { name: '自定义 DNS YAML' })
+    expect(screen.queryByText('DNS draft temporarily unavailable')).toBeNull()
+    expect((screen.getByRole('button', { name: '设为下次启动版本' }) as HTMLButtonElement).disabled).toBe(false)
+  })
+
   it('allows a pending global overlay to be applied to a stopped desired source', async () => {
     const source: Source = {
       id: 'home', name: 'Home', kind: 'mihomo_profile', origin: 'file:home.yaml', digest: 'next', size: 100,
@@ -1620,7 +2388,7 @@ describe('OpenSurge app shell', () => {
       schema_version: 1, revision: 'config-revision',
       gateway: { mode: 'same_wifi_dhcp', interface: 'en0', lan_ip: '192.168.1.20', lan_prefix_len: 24, upstream_interface: 'en0' },
       dhcp: { enabled: true, range_start: '192.168.1.120', range_end: '192.168.1.199', lease_time: '12h', domain: 'lan', bypass_gateway: '192.168.1.1', bypass_dns: ['192.168.1.1'] },
-      dns: { listen: '192.168.1.20', upstream: '1.1.1.1', ipv6: false }, mihomo: { store_fake_ip: true }, transparent: { mode: 'tun', strict_route: false, tun_ipv6: 'off' }, local_system_proxy: { enabled: false },
+      dns: { listen: '192.168.1.20', upstream: '1.1.1.1', ipv6: false }, mihomo: { store_fake_ip: true, sniffer_enabled: false }, transparent: { mode: 'tun', strict_route: false, tun_ipv6: 'off' }, local_system_proxy: { enabled: false },
       device_policy: { enabled: true, protected_ipv4: [] },
     })
     vi.mocked(api.devicePolicy).mockResolvedValue({ schema_version: 1, revision: 'policy-r', policy: { devices: [], profiles: [], templates: [], rule_sets: [] } })
@@ -1647,7 +2415,7 @@ describe('OpenSurge app shell', () => {
       schema_version: 1, revision: 'config-revision',
       gateway: { mode: 'same_wifi_dhcp', interface: 'en0', lan_ip: '192.168.1.20', lan_prefix_len: 24, upstream_interface: 'en0' },
       dhcp: { enabled: true, range_start: '192.168.1.120', range_end: '192.168.1.199', lease_time: '12h', domain: 'lan', bypass_gateway: '192.168.1.1', bypass_dns: ['192.168.1.1'] },
-      dns: { listen: '192.168.1.20', upstream: '1.1.1.1', ipv6: false }, mihomo: { store_fake_ip: true }, transparent: { mode: 'tun', strict_route: false, tun_ipv6: 'off' }, local_system_proxy: { enabled: false },
+      dns: { listen: '192.168.1.20', upstream: '1.1.1.1', ipv6: false }, mihomo: { store_fake_ip: true, sniffer_enabled: false }, transparent: { mode: 'tun', strict_route: false, tun_ipv6: 'off' }, local_system_proxy: { enabled: false },
       device_policy: { enabled: true, protected_ipv4: [] },
     })
     vi.mocked(api.devicePolicy).mockResolvedValue({ schema_version: 1, revision: 'policy-r', policy: { devices: [], profiles: [{ id: 'home', default_policies: ['DIRECT'], rules: [] }], templates: [], rule_sets: [] } })
@@ -1667,27 +2435,31 @@ describe('OpenSurge app shell', () => {
     }), 'policy-r')
   })
 
-  it('protects unsaved device edits before sidebar navigation', async () => {
+  it.each([false, true])('protects unsaved device edits before sidebar navigation (compact: %s)', async compact => {
+    if (compact) vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 900px)', addEventListener: vi.fn(), removeEventListener: vi.fn() }))
     vi.mocked(api.config).mockResolvedValue({
       schema_version: 1, revision: 'config-revision',
       gateway: { mode: 'same_wifi_dhcp', interface: 'en0', lan_ip: '192.168.1.20', lan_prefix_len: 24, upstream_interface: 'en0' },
       dhcp: { enabled: true, range_start: '192.168.1.120', range_end: '192.168.1.199', lease_time: '12h', domain: 'lan', bypass_gateway: '192.168.1.1', bypass_dns: ['192.168.1.1'] },
-      dns: { listen: '192.168.1.20', upstream: '1.1.1.1', ipv6: false }, mihomo: { store_fake_ip: true }, transparent: { mode: 'tun', strict_route: false, tun_ipv6: 'off' }, local_system_proxy: { enabled: false },
+      dns: { listen: '192.168.1.20', upstream: '1.1.1.1', ipv6: false }, mihomo: { store_fake_ip: true, sniffer_enabled: false }, transparent: { mode: 'tun', strict_route: false, tun_ipv6: 'off' }, local_system_proxy: { enabled: false },
       device_policy: { enabled: true, protected_ipv4: [] },
     })
     vi.mocked(api.devicePolicy).mockResolvedValue({ schema_version: 1, revision: 'policy-r', policy: { devices: [], profiles: [], templates: [], rule_sets: [] } })
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     render(<App />)
     await screen.findByRole('heading', { name: '全屋网关，一眼可见' })
+    if (compact) await userEvent.click(screen.getByRole('button', { name: '打开导航' }))
     await userEvent.click(screen.getByRole('button', { name: '设备' }))
     await userEvent.click(await screen.findByRole('tab', { name: /规则集/ }))
     await userEvent.click(screen.getByRole('button', { name: '＋ 新建规则集' }))
     await userEvent.type(screen.getByLabelText('规则集名称'), 'draft-rule-set')
     await userEvent.type(screen.getByLabelText('规则集内容'), 'draft.example')
     await userEvent.click(screen.getByRole('button', { name: '保存到草稿' }))
+    if (compact) await userEvent.click(screen.getByRole('button', { name: '打开导航' }))
     await userEvent.click(screen.getByRole('button', { name: '策略' }))
     expect(window.location.pathname).toBe('/devices')
     expect(screen.getByText('draft-rule-set')).toBeTruthy()
+    if (compact) expect(screen.getByRole('dialog', { name: '页面导航' })).toBeTruthy()
     confirm.mockReturnValue(true)
     await userEvent.click(screen.getByRole('button', { name: '策略' }))
     expect(window.location.pathname).toBe('/policies')

@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/netip"
 	"path/filepath"
 
 	"open-mihomo-gateway/internal/device"
@@ -65,17 +66,19 @@ type DNSConfig struct {
 }
 
 type MihomoConfig struct {
-	Binary               string
-	Config               string
-	ProfileMode          string
-	Profile              string
-	ProfileSourceDigest  string
-	ProfileOverlayDigest string
-	StoreFakeIP          bool
-	MixedPort            int
-	RedirPort            int
-	APIAddr              string
-	Secret               string
+	Binary                 string
+	Config                 string
+	ProfileMode            string
+	Profile                string
+	ProfileSourceDigest    string
+	ProfileOverlayDigest   string
+	ProfileCustomDNSDigest string
+	StoreFakeIP            bool
+	SnifferEnabled         bool
+	MixedPort              int
+	RedirPort              int
+	APIAddr                string
+	Secret                 string
 }
 
 // TailscaleConfig describes the single OpenSurge-managed Tailscale outbound.
@@ -160,6 +163,7 @@ type TransparentConfig struct {
 	// The renderer only emits it when true.
 	TUNAutoRedirect        bool
 	TUNStrictRoute         bool
+	MacTUNIPv6             bool // Host TUN only; independent of DNS and downstream IPv6.
 	TUNIPv6                string
 	IPv6SharedL2Ready      bool
 	IPv6PacketBrokerBinary string
@@ -174,15 +178,30 @@ type LocalSystemProxyConfig struct {
 }
 
 // LocalSystemDNS coordinates the upstream macOS service only while automatic
-// TUN routing is active. Resolvers/Domains are a transient pre-takeover snapshot
-// used to retain private DNS; they are never serialized as desired config.
+// TUN routing is active. SnapshotCaptured distinguishes a completed capture
+// with no usable resolvers from a preview. Only Enabled is persisted in desired config.
 type LocalSystemDNSConfig struct {
-	Enabled   bool
-	Resolvers []string
-	Domains   []string
+	Enabled          bool
+	SnapshotCaptured bool
+	Resolvers        []string
+	Domains          []string
+	// Only previews may request a live snapshot, and only when rendering
+	// requires one. Real startup always supplies its own captured values.
+	PreviewSnapshot func() (resolvers, domains []string, err error) `json:"-" yaml:"-"`
 }
 
 const LocalSystemDNSServer = "114.114.114.114"
+
+// UsableSystemDNSAddress excludes the gateway's own listeners, capture
+// addresses and fake ranges both at lease capture and at final rendering.
+func (cfg Config) UsableSystemDNSAddress(addr netip.Addr) bool {
+	addr = addr.Unmap().WithZone("")
+	return (addr.IsGlobalUnicast() || addr.IsLinkLocalUnicast()) && !addr.IsLoopback() &&
+		addr.String() != LocalSystemDNSServer && addr.String() != cfg.DNS.Listen &&
+		addr.String() != cfg.Gateway.LANIP && addr.String() != DownstreamIPv6Gateway &&
+		!netip.MustParsePrefix("198.18.0.0/16").Contains(addr) &&
+		!netip.MustParsePrefix(MihomoFakeIPv6Range).Contains(addr)
+}
 
 func (c Config) ManageSystemDNS() bool {
 	return c.LocalSystemDNS.Enabled && c.Transparent.TUNEnabled() && c.Transparent.TUNAutoRoute
@@ -190,6 +209,10 @@ func (c Config) ManageSystemDNS() bool {
 
 func (c TransparentConfig) TUNEnabled() bool {
 	return c.Mode == TransparentModeTUN
+}
+
+func (c TransparentConfig) MacTUNIPv6Enabled() bool {
+	return c.TUNEnabled() && c.MacTUNIPv6
 }
 
 func (c TransparentConfig) IPv6Requested() bool {
@@ -241,15 +264,16 @@ func Default() Config {
 			IPv6:     false,
 		},
 		Mihomo: MihomoConfig{
-			Binary:      "./bin/mihomo",
-			Config:      "./runtime/mihomo.yaml",
-			ProfileMode: MihomoProfileModeManaged,
-			Profile:     "",
-			StoreFakeIP: true,
-			MixedPort:   7890,
-			RedirPort:   0,
-			APIAddr:     "127.0.0.1:9090",
-			Secret:      "",
+			Binary:         "./bin/mihomo",
+			Config:         "./runtime/mihomo.yaml",
+			ProfileMode:    MihomoProfileModeManaged,
+			Profile:        "",
+			StoreFakeIP:    true,
+			SnifferEnabled: false,
+			MixedPort:      7890,
+			RedirPort:      0,
+			APIAddr:        "127.0.0.1:9090",
+			Secret:         "",
 		},
 		Tailscale: TailscaleConfig{
 			Enabled:          false,
@@ -278,6 +302,7 @@ func Default() Config {
 			TUNAutoDetectInterface: defaultTUNAutoDetectInterface(),
 			TUNAutoRedirect:        defaultTUNAutoRedirect(),
 			TUNStrictRoute:         false,
+			MacTUNIPv6:             true,
 			TUNIPv6:                TUNIPv6Off,
 			IPv6SharedL2Ready:      false,
 			IPv6PacketBrokerBinary: "opensurge-network",
