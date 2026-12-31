@@ -90,6 +90,10 @@ fnOS 部署后，Web GUI 默认在 **`http://<NAS-IP>:61767/enter`**（端口可
 首次登录或升级请读取 `state/store/initial-password`，登录后在快捷设置修改密码。不要把控制端口暴露到公网。
 详见 [飞牛应用中心安装手册](docs/fnos-port/FPK-USER-GUIDE.md) 与 [Docker 部署指南](docs/fnos-port/DEPLOY.md)。
 
+**网络体检和订阅分发监控（飞牛版 v0.4.2）**
+
+在「网络体检」检查网关、TUN、DNS、转发、实际分流、广告规则、内核订阅和近期 AI 入口。可选的 [Sub-Store 与 Cloudflare Tunnel 巡检](docs/fnos-port/CHECKUP.md) 分别回测两台设备的配置及节点，使用现有 Bark 订阅开关。
+
 **AI 评分和升级保护（飞牛版 v0.4.1）**
 
 智能组启用后，连续三次同出口预期响应首字节超过 3 秒，备用节点两次独立验证均不超过 3 秒、且比原三次最快值至少快 30%，才尝试切换；切后沿实际路径复测，不达标则尝试回退。保留原有硬故障保护。手动探测不会换路。质量排行用于同地区候选，不改共享测速组。出口查询仅按按钮时由所选节点请求 Cloudflare Trace。
@@ -171,8 +175,8 @@ make control-build
 
 交付走 Docker 镜像 + 可选 fpk 包装：
 
-- 镜像：`ghcr.io/tit1e/opensurge-fnos:v0.4.1`（多架构）
-- 推镜像：`make docker-push-multiarch VERSION=v0.4.1`（调试用 `make docker-push-dev`）
+- 镜像：`ghcr.io/tit1e/opensurge-fnos:v0.4.2`（多架构）
+- 推镜像：`make docker-push-multiarch VERSION=v0.4.2`（调试用 `make docker-push-dev`）
 - 用户安装：见 [飞牛应用中心安装手册](docs/fnos-port/FPK-USER-GUIDE.md)
 - Compose 手工部署：见 [Docker 部署指南](docs/fnos-port/DEPLOY.md)
 

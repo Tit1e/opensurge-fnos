@@ -69,12 +69,14 @@ func TestNASDirectLAN(t *testing.T) {
 		}
 		return w
 	}
+	check("/api/v1/checkup", client, host, host, "", "", 401)
 	check(prefs, client, host, host, "", "", 401)
 	for _, bad := range []string{"invalid", "0.0.0.0/0", "192.168.0.0/16", "192.168.4.0/24", "192.168.3.1/24"} {
 		handler = open(bad)
 		check(prefs, client, host, host, "", "", 401)
 	}
 	handler = open("192.168.3.0/24")
+	check("/api/v1/checkup", client, host, host, "", "", 200)
 	for _, peer := range []string{client, "100.64.0.2:1234"} {
 		w := check(session, peer, host, host, "", "", 200)
 		var v struct {

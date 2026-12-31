@@ -93,6 +93,7 @@ type Server struct {
 	measureProxyDelay     func(context.Context, config.Config, mihomo.ProxyHealth, string, time.Duration) mihomo.ProxyDelayResult
 	aiHealth              *aiMonitor
 	bark                  *barkNotifier
+	checkup               checkMonitor
 	probeConnectivity     func(context.Context, config.Config, ConnectivityTarget) ConnectivityResult
 	trafficSampler        *trafficRateSampler
 	connectionObservation connectionObservationCache
@@ -419,6 +420,8 @@ func (s *Server) routes(auth func(http.Handler) http.Handler, local bool) http.H
 		mux.Handle("POST /api/v1/bark/test", auth(http.HandlerFunc(s.handleBark)))
 		mux.Handle("POST /api/v1/ai-health/probe", auth(http.HandlerFunc(s.handleAITools)))
 		mux.Handle("PUT /api/v1/ai-health/policy", auth(http.HandlerFunc(s.handleAIPolicy)))
+		mux.Handle("GET /api/v1/checkup", auth(http.HandlerFunc(s.handleCheckup)))
+		mux.Handle("POST /api/v1/checkup/tests", auth(http.HandlerFunc(s.handleCheckup)))
 		mux.Handle("GET /api/v1/ai-health", auth(http.HandlerFunc(s.handleAIHealth)))
 		mux.Handle("POST /api/v1/ai-health/tests", auth(http.HandlerFunc(s.handleAIHealth)))
 		mux.Handle("PUT /api/v1/ai-health/settings", auth(http.HandlerFunc(s.handleAIHealth)))
@@ -585,6 +588,7 @@ func (s *Server) Serve(ctx context.Context) error {
 		go s.monitorAI(ctx)
 		go s.bark.run(ctx)
 		go s.monitorSubscriptions(ctx)
+		go s.monitorDelivery(ctx)
 	}
 	go s.monitorMihomoRecovery(ctx)
 	go func() {
@@ -824,7 +828,7 @@ func allowedWebPath(value string) string {
 	switch value {
 	case "network", "recovery":
 		return "network"
-	case "sources", "devices", "policies", "connectivity", "ai-health", "notifications", "backups", "diagnostics", "connections":
+	case "sources", "devices", "policies", "connectivity", "ai-health", "notifications", "backups", "checkup", "diagnostics", "connections":
 		return value
 	default:
 		return "dashboard"

@@ -10,19 +10,19 @@
 
 ## 一、准备镜像
 
-目标镜像为 `ghcr.io/tit1e/opensurge-fnos:v0.4.1`。如果尚未发布，请在项目根目录按 NAS 架构构建，再将镜像传入 NAS 并 `docker load`。在 NAS 上直接构建时无需传输。
+目标镜像为 `ghcr.io/tit1e/opensurge-fnos:v0.4.2`。如果尚未发布，请在项目根目录按 NAS 架构构建，再将镜像传入 NAS 并 `docker load`。在 NAS 上直接构建时无需传输。
 
 ```sh
 # ARM 设备改用 linux/arm64
-docker build --platform linux/amd64 -t ghcr.io/tit1e/opensurge-fnos:v0.4.1 .
-docker save ghcr.io/tit1e/opensurge-fnos:v0.4.1 -o opensurge-image.tar
+docker build --platform linux/amd64 -t ghcr.io/tit1e/opensurge-fnos:v0.4.2 .
+docker save ghcr.io/tit1e/opensurge-fnos:v0.4.2 -o opensurge-image.tar
 ```
 
 - **amd64** —— 飞牛主流的 N100 / N305 等 x86 机型
 - **arm64** —— 飞牛 ARM 版（瑞芯微 / 全志 / 鲲鹏等），以及**在 Apple Silicon 虚拟机里
   跑 fnOS ARM 做验证**的场景（见文末「先在虚拟机里验证」）
 
-生产环境用 `v0.4.1` 这样的固定版本，别用 `latest`——它会随下次推送变化。
+生产环境用 `v0.4.2` 这样的固定版本，别用 `latest`——它会随下次推送变化。
 
 镜像里不含任何私密信息：只打包了一份占位示例配置（`/usr/share/opensurge/`），
 真实配置和 `control-token` 都在运行时挂载的卷里。
@@ -35,7 +35,7 @@ gh auth refresh -h github.com -s write:packages
 gh auth token | docker login ghcr.io -u Tit1e --password-stdin
 
 make docker-push                            # 单架构（构建机的架构）
-make docker-push-multiarch VERSION=v0.4.1   # 双架构 + 合并 manifest，并把 latest 指过去
+make docker-push-multiarch VERSION=v0.4.2   # 双架构 + 合并 manifest，并把 latest 指过去
 ```
 
 > **为什么多架构不用 `docker buildx --platform a,b` 一步到位**：buildx 的容器化
@@ -134,7 +134,7 @@ entrypoint 给 `opensurge-control` 加上 `--autostart-gateway`（可用
 ## 排查
 
 **打开 GUI 提示安全连接过期** —— 用 `/enter`；核对 `lan_ip`；`docker pull` 最新
-`v0.4.1` 后重建容器。详见 [FPK-USER-GUIDE.md §9.1](./FPK-USER-GUIDE.md)。
+`v0.4.2` 后重建容器。详见 [FPK-USER-GUIDE.md §9.1](./FPK-USER-GUIDE.md)。
 
 **`ip_forward` 写入失败** —— compose 里少了 `cap_add: SYS_ADMIN`，或者 fnOS 的 Docker
 版本不允许 remount。容器日志会直接打出提示。

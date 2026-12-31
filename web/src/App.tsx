@@ -17,6 +17,7 @@ import { RecoveryBanner, StatusDot } from './components/Common'
 import { DashboardPage } from './pages/DashboardPage'
 import { ConnectionsPage } from './pages/ConnectionsPage'
 import { initialConnectionsView, type ConnectionsViewState } from './connections'
+import { CheckupPage } from './pages/CheckupPage'
 import { BackupsPage } from './pages/BackupsPage'
 import { NotificationsPage } from './pages/NotificationsPage'
 import { AIHealthPage } from './pages/AIHealthPage'
@@ -35,7 +36,7 @@ import { releaseCodename } from './release'
 import { AppShell } from './components/AppShell'
 import './mobile.css'
 
-type Page = 'dashboard' | 'network' | 'sources' | 'devices' | 'policies' | 'connections' | 'connectivity' | 'ai-health' | 'notifications' | 'backups' | 'diagnostics'
+type Page = 'dashboard' | 'network' | 'sources' | 'devices' | 'policies' | 'connections' | 'connectivity' | 'ai-health' | 'notifications' | 'checkup' | 'backups' | 'diagnostics'
 
 const nav = [
   { id: 'dashboard', label: '总览', icon: '◈' },
@@ -45,13 +46,14 @@ const nav = [
   { id: 'connections', label: '连接', icon: '⇅' },
   { id: 'policies', label: '策略', icon: '⇄' },
   { id: 'connectivity', label: '连通性', icon: '◌' },
+  { id: 'checkup', label: '网络体检', icon: '◎' },
   { id: 'ai-health', label: 'AI 健康', icon: '◇' },
   { id: 'notifications', label: '消息通知', icon: '◉' },
   { id: 'backups', label: '配置备份', icon: '◫' },
   { id: 'diagnostics', label: '诊断', icon: '⌘' },
 ] as const satisfies ReadonlyArray<{ id: Page; label: string; icon: string }>
 
-function visibleNav() { return isNASBrowser() ? nav : nav.filter(item => item.id !== 'ai-health' && item.id !== 'notifications' && item.id !== 'backups') }
+function visibleNav() { return isNASBrowser() ? nav : nav.filter(item => item.id !== 'ai-health' && item.id !== 'notifications' && item.id !== 'checkup' && item.id !== 'backups') }
 
 function currentPage(): Page {
   const candidate = window.location.pathname.split('/').filter(Boolean)[0] as Page | undefined
@@ -331,6 +333,7 @@ export function App() {
             {page === 'devices' && <DevicesPage overview={overview} onOpenConnections={openConnections} onChanged={refresh} onNavigate={go} onDirtyChange={setDevicesDirty} onNotify={notify} onSuggestConnectionRefresh={suggestConnectionRefresh} />}
             {page === 'policies' && <PoliciesPage overview={overview} onChanged={refresh} onSuggestConnectionRefresh={suggestConnectionRefresh} viewState={policiesViewState} onViewStateChange={updatePoliciesViewState} restoreScrollY={policiesScrollPosition.current} onScrollPositionChange={updatePoliciesScrollPosition} />}
             {page === 'connections' && <ConnectionsPage overview={overview} view={connectionsView} onViewChange={changeConnectionsView} onOpenNetwork={() => go('network')} restoreScrollY={connectionsScroll.current} />}
+            {page === 'checkup' && <CheckupPage />}
             {page === 'backups' && <BackupsPage />}
             {page === 'notifications' && <NotificationsPage />}
             {page === 'ai-health' && <AIHealthPage running={overview?.status.gateway === 'running' && overview.status.mihomo.startsWith('running')} />}

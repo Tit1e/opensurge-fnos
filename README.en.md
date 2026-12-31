@@ -19,7 +19,7 @@
 > **v0.3.6 Verdilion** (device workbench, connections page, policy workspace,
 > Tailscale outbound, source snapshot export). Delivery:
 >
-> - Docker image `ghcr.io/tit1e/opensurge-fnos:v0.4.1` (`linux/amd64` + `linux/arm64`)
+> - Docker image `ghcr.io/tit1e/opensurge-fnos:v0.4.2` (`linux/amd64` + `linux/arm64`)
 > - Optional **fnOS App Center `.fpk`** package (recommended for end users)
 >
 > | Audience | Doc |
@@ -96,6 +96,10 @@ The repository is also designed as an
 project knowledge is versioned beside the code, risky network behavior has
 executable proof gates, and virtual-lab plus real-device evidence is fed back
 into the next engineering loop.
+
+### Network checkup and subscription delivery (fnOS v0.4.2)
+
+Run read-only gateway, DNS, routing, rule set, subscription and recent AI endpoint checks. Optional [delivery monitoring](docs/fnos-port/CHECKUP.md) checks local Sub-Store feeds, Cloudflare Tunnel readiness, certificates and both device profiles from the NAS. Alerts use the existing Bark subscription setting.
 
 ### AI quality and configuration history (fnOS v0.4.1)
 
