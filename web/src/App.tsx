@@ -17,6 +17,7 @@ import { RecoveryBanner, StatusDot } from './components/Common'
 import { DashboardPage } from './pages/DashboardPage'
 import { ConnectionsPage } from './pages/ConnectionsPage'
 import { initialConnectionsView, type ConnectionsViewState } from './connections'
+import { BackupsPage } from './pages/BackupsPage'
 import { NotificationsPage } from './pages/NotificationsPage'
 import { AIHealthPage } from './pages/AIHealthPage'
 import { ConnectivityPage } from './pages/ConnectivityPage'
@@ -34,7 +35,7 @@ import { releaseCodename } from './release'
 import { AppShell } from './components/AppShell'
 import './mobile.css'
 
-type Page = 'dashboard' | 'network' | 'sources' | 'devices' | 'policies' | 'connections' | 'connectivity' | 'ai-health' | 'notifications' | 'diagnostics'
+type Page = 'dashboard' | 'network' | 'sources' | 'devices' | 'policies' | 'connections' | 'connectivity' | 'ai-health' | 'notifications' | 'backups' | 'diagnostics'
 
 const nav = [
   { id: 'dashboard', label: '总览', icon: '◈' },
@@ -46,10 +47,11 @@ const nav = [
   { id: 'connectivity', label: '连通性', icon: '◌' },
   { id: 'ai-health', label: 'AI 健康', icon: '◇' },
   { id: 'notifications', label: '消息通知', icon: '◉' },
+  { id: 'backups', label: '配置备份', icon: '◫' },
   { id: 'diagnostics', label: '诊断', icon: '⌘' },
 ] as const satisfies ReadonlyArray<{ id: Page; label: string; icon: string }>
 
-function visibleNav() { return isNASBrowser() ? nav : nav.filter(item => item.id !== 'ai-health' && item.id !== 'notifications') }
+function visibleNav() { return isNASBrowser() ? nav : nav.filter(item => item.id !== 'ai-health' && item.id !== 'notifications' && item.id !== 'backups') }
 
 function currentPage(): Page {
   const candidate = window.location.pathname.split('/').filter(Boolean)[0] as Page | undefined
@@ -291,7 +293,7 @@ export function App() {
   const displayDetail = overviewConnection === 'connected' ? gatewayStatusDetail(overview?.presentation, overview?.drift, overview?.status.gateway) : ''
 
   return <AppShell page={page} nav={visibleNav()} status={displayState} statusLabel={displayLabel} onNavigate={go} footer={<div className="sidebar-footer">
-      <button type="button" className="sidebar-status" aria-label={t('快捷设置：{{status}}', { status: displayLabel })} aria-expanded={quickSettingsOpen} aria-controls="sidebar-quick-settings" onClick={() => setQuickSettingsOpen(open => !open)}><StatusDot status={displayState} /><span className="sidebar-status-copy"><strong>{displayLabel}</strong>{displayDetail && <small className="sidebar-status-detail">{displayDetail}</small>}<small>{import.meta.env.VITE_OPENSURGE_RELEASE_TAG} {releaseCodename(import.meta.env.VITE_OPENSURGE_RELEASE_TAG)}</small></span><svg className="sidebar-status-gear" viewBox="0 0 24 24" aria-hidden="true"><path fillRule="evenodd" d="M10 3h4l.5 2.3 1.3.8 2.2-.7 2 3.4-1.7 1.6v3.2l1.7 1.6-2 3.4-2.2-.7-1.3.8L14 21h-4l-.5-2.3-1.3-.8-2.2.7-2-3.4 1.7-1.6v-3.2L4 8.8l2-3.4 2.2.7 1.3-.8L10 3Zm5 9a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z" /></svg></button>
+      <button type="button" className="sidebar-status" aria-label={t('快捷设置：{{status}}', { status: displayLabel })} aria-expanded={quickSettingsOpen} aria-controls="sidebar-quick-settings" onClick={() => setQuickSettingsOpen(open => !open)}><StatusDot status={displayState} /><span className="sidebar-status-copy"><strong>{displayLabel}</strong>{displayDetail && <small className="sidebar-status-detail">{displayDetail}</small>}<small>{[import.meta.env.VITE_OPENSURGE_RELEASE_TAG, releaseCodename(import.meta.env.VITE_OPENSURGE_RELEASE_TAG)].filter(Boolean).join(' ')}</small></span><svg className="sidebar-status-gear" viewBox="0 0 24 24" aria-hidden="true"><path fillRule="evenodd" d="M10 3h4l.5 2.3 1.3.8 2.2-.7 2 3.4-1.7 1.6v3.2l1.7 1.6-2 3.4-2.2-.7-1.3.8L14 21h-4l-.5-2.3-1.3-.8-2.2.7-2-3.4 1.7-1.6v-3.2L4 8.8l2-3.4 2.2.7 1.3-.8L10 3Zm5 9a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z" /></svg></button>
       <div className={`sidebar-settings-reveal ${quickSettingsOpen ? 'expanded' : ''}`} id="sidebar-quick-settings" aria-hidden={!quickSettingsOpen} inert={!quickSettingsOpen}><div className="sidebar-settings-inner"><div className="sidebar-controls">
         <label className="sidebar-control-row sidebar-switch" title={t('阻止空闲睡眠和合盖睡眠。合盖运行可能明显增加耗电与发热，请勿放入不通风的包内。')}>
           <span className="sidebar-control-copy"><strong>{t(sleepPreventionChanging ? '正在切换…' : '合盖保持运行')}</strong><small>{t(overview?.sleep_prevention?.active ? '系统睡眠已临时禁用' : '默认关闭 · 本次运行有效')}</small></span>
@@ -329,6 +331,7 @@ export function App() {
             {page === 'devices' && <DevicesPage overview={overview} onOpenConnections={openConnections} onChanged={refresh} onNavigate={go} onDirtyChange={setDevicesDirty} onNotify={notify} onSuggestConnectionRefresh={suggestConnectionRefresh} />}
             {page === 'policies' && <PoliciesPage overview={overview} onChanged={refresh} onSuggestConnectionRefresh={suggestConnectionRefresh} viewState={policiesViewState} onViewStateChange={updatePoliciesViewState} restoreScrollY={policiesScrollPosition.current} onScrollPositionChange={updatePoliciesScrollPosition} />}
             {page === 'connections' && <ConnectionsPage overview={overview} view={connectionsView} onViewChange={changeConnectionsView} onOpenNetwork={() => go('network')} restoreScrollY={connectionsScroll.current} />}
+            {page === 'backups' && <BackupsPage />}
             {page === 'notifications' && <NotificationsPage />}
             {page === 'ai-health' && <AIHealthPage running={overview?.status.gateway === 'running' && overview.status.mihomo.startsWith('running')} />}
             {page === 'connectivity' && <ConnectivityPage overview={overview} onChanged={refresh} onOpenTunStack={() => go('network', 'tunStack')} />}

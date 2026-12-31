@@ -8,8 +8,8 @@
 | 产品 | OpenSurge fnOS Edition |
 | 形态 | 旁路由透明代理网关（Docker host 网络） |
 | 安装方式 | 飞牛应用中心 → 本地安装（`.fpk`） |
-| 当前版本 | **0.3.11**（fpk 与 Docker 镜像 `v0.3.11` 一致） |
-| 镜像 | `ghcr.io/tit1e/opensurge-fnos:v0.3.11`（`linux/amd64` + `linux/arm64`） |
+| 当前版本 | **0.4.1**（fpk 与 Docker 镜像 `v0.4.1` 一致） |
+| 镜像 | `ghcr.io/tit1e/opensurge-fnos:v0.4.1`（`linux/amd64` + `linux/arm64`） |
 | Web GUI 默认端口 | **61767** |
 | 推荐入口 | `http://<NAS-IP>:61767/enter` |
 
@@ -36,8 +36,8 @@
 
 | 架构 | 选用安装包 |
 | --- | --- |
-| Intel / AMD（多数 N100、N305 等） | `opensurge_0.3.11_x86.fpk` |
-| ARM64（瑞芯微、部分 ARM 飞牛机型等） | `opensurge_0.3.11_arm.fpk` |
+| Intel / AMD（多数 N100、N305 等） | `opensurge_0.4.1_x86.fpk` |
+| ARM64（瑞芯微、部分 ARM 飞牛机型等） | `opensurge_0.4.1_arm.fpk` |
 
 两个 fpk 内容相同，仅 `manifest` 的 `platform` 字段不同；镜像是多架构的，运行时按 NAS 架构拉对应层。
 
@@ -62,7 +62,7 @@ cd packaging/fnos
 ./build-fpk.sh all       # 生成 x86 + arm 两个 fpk
 ```
 
-产物位于 `packaging/fnos/opensurge_0.3.11_{x86,arm}.fpk`。
+产物位于 `packaging/fnos/opensurge_0.4.1_{x86,arm}.fpk`。
 
 ---
 
@@ -75,7 +75,7 @@ cd packaging/fnos
 安装后容器会按 compose 拉取：
 
 ```text
-ghcr.io/tit1e/opensurge-fnos:v0.3.11
+ghcr.io/tit1e/opensurge-fnos:v0.4.1
 ```
 
 仅在镜像已经发布且 NAS 有拉取权限时可用。
@@ -86,23 +86,23 @@ ghcr.io/tit1e/opensurge-fnos:v0.3.11
 
 ```bash
 # 按 NAS 架构二选一
-docker pull --platform linux/amd64 ghcr.io/tit1e/opensurge-fnos:v0.3.11
-# docker pull --platform linux/arm64 ghcr.io/tit1e/opensurge-fnos:v0.3.11
+docker pull --platform linux/amd64 ghcr.io/tit1e/opensurge-fnos:v0.4.1
+# docker pull --platform linux/arm64 ghcr.io/tit1e/opensurge-fnos:v0.4.1
 
-docker save ghcr.io/tit1e/opensurge-fnos:v0.3.11 -o opensurge-v0.3.11.tar
+docker save ghcr.io/tit1e/opensurge-fnos:v0.4.1 -o opensurge-v0.4.1.tar
 ```
 
 传到 NAS 后：
 
 ```bash
-docker load -i opensurge-v0.3.11.tar
+docker load -i opensurge-v0.4.1.tar
 ```
 
 ### 4.2 本地安装 fpk
 
 1. 打开 **飞牛应用中心**
 2. 左下角 **本地安装** / **手动安装**
-3. 选择已下载的 `opensurge_0.3.11_x86.fpk` 或 `_arm.fpk`
+3. 选择已下载的 `opensurge_0.4.1_x86.fpk` 或 `_arm.fpk`
 4. 按安装向导填写：
 
 | 字段 | 说明 | 建议 |
@@ -287,11 +287,11 @@ OPENSURGE_BASE_URL=https://opensurge.example.com
 从 v0.3.11 起，升级或保留数据重装以 `config.yaml` 的 `gateway.interface` 和 `gateway.lan_ip` 为准，同步 `.network` 与 `installer-variables`。即使网卡暂时离线也不改选其他接口。无法解析主配置时停止并提示检查；如 NAS 真正换了网卡，请在配置向导明确修改。首次安装时，默认路由网卡有唯一全局 IPv4 则选用，否则要求唯一候选或明确填写。
 
 1. 停止应用，备份 `config`、`state`，确认对应镜像可用。若升级需要卸载，选择保留数据。
-2. 安装新 fpk（版本号与镜像 tag 应一致，当前均为 `0.3.11` / `v0.3.11`）
+2. 安装新 fpk（版本号与镜像 tag 应一致，当前均为 `0.4.1` / `v0.4.1`）
 3. 若镜像有更新：
 
    ```bash
-   docker pull ghcr.io/tit1e/opensurge-fnos:v0.3.11
+   docker pull ghcr.io/tit1e/opensurge-fnos:v0.4.1
    # 然后重启 OpenSurge 容器 / 应用
    ```
 
@@ -320,7 +320,7 @@ OPENSURGE_BASE_URL=https://opensurge.example.com
 
    ```bash
    docker rm -f opensurge 2>/dev/null || true
-   docker rmi ghcr.io/tit1e/opensurge-fnos:v0.3.11
+   docker rmi ghcr.io/tit1e/opensurge-fnos:v0.4.1
    ```
 
 ---
@@ -335,7 +335,7 @@ OPENSURGE_BASE_URL=https://opensurge.example.com
 | 2 | 确认 `config.yaml` 中 `gateway.lan_ip` = 地址栏 IP |
 | 3 | `docker ps` / `docker logs opensurge` 看容器是否 healthy |
 | 4 | 换无痕窗口，清掉旧 `opensurge_session` cookie |
-| 5 | 镜像是否含 `/enter`：需使用匹配的 `v0.3.11` 构建，`docker pull` 后再 `up -d` |
+| 5 | 镜像是否含 `/enter`：需使用匹配的 `v0.4.1` 构建，`docker pull` 后再 `up -d` |
 
 ### 9.2 容器起不来 / 不断重启
 
@@ -387,7 +387,7 @@ ss -lnup | grep -E ':53|:61767'
 安装包结构（简化）：
 
 ```text
-opensurge_0.3.11_x86.fpk   # tar.gz
+opensurge_0.4.1_x86.fpk   # tar.gz
 ├── manifest
 ├── ICON.PNG / ICON_256.PNG      # 应用中心图标
 ├── cmd/                         # 生命周期 + fix-appcenter-icons
@@ -415,9 +415,26 @@ opensurge_0.3.11_x86.fpk   # tar.gz
 
 - [ ] 已准备对应架构的 fpk
 - [ ] 选对 x86 / arm fpk  
-- [ ] 镜像 `v0.3.11` 已 pull 或 docker load
+- [ ] 镜像 `v0.4.1` 已 pull 或 docker load
 - [ ] 向导端口、网卡、**lan_ip = 访问 IP**  
 - [ ] 应用已启动，`docker ps` 可见 `opensurge`  
 - [ ] 浏览器打开 `http://<NAS-IP>:61767/enter` 登录后能进总览
 - [ ] 测试设备网关/DNS 已指向 NAS  
 - [ ] 不要把 61767 暴露公网  
+
+
+## 升级保护
+
+飞牛同网段版本的「配置备份」在更改主配置、导入应用、设备策略、全局附加配置和 DNS 草稿前创建内容寻址快照。包含主配置、当前导入文件、标准路径设备策略、附加配置及 DNS 草稿；不是来源目录、密钥、日志、节点选择或运行进程的整机恢复。**快照可能含订阅凭据**，只限管理员保管，不对公网开放。相同内容合并，默认保留 20 份，调整份数从下次快照生效，只轮换本功能生成且校验通过的快照。恢复前再次备份并校验当前版本；跨拓扑需先停网关，不跨 Tailscale 身份配置恢复。恢复失败尝试还原原配置并沿用既有网关回退逻辑。
+
+完整升级监护在 NAS 宿主机而非容器内运行，避免向 Web 服务授予 Docker socket 权限。仅适用于本文的 x86、单 Compose 服务、默认端口和路径部署。管理员先构建并核实新版镜像，核对旧包来源与摘要，再通过独立的受信任脚本启动一次性监护（Python 3.11 + 飞牛已有 PyYAML、dig、curl）：
+
+```sh
+sudo python3 -I -B -u packaging/fnos/scripts/upgrade-guard.py /安全目录/opensurge_旧版本_x86.fpk sha256:完整目标镜像ID --volume /vol2
+```
+
+保持进程运行或使用 systemd-run。可选 `--copy-to /vol1` 将完整归档另存已挂载的独立卷。出现 READY 后在 20 分钟内从应用中心安装；直接在应用中心点击安装不会自动启动宿主机脚本。归档含应用目录、旧镜像、旧包与策略选择，保存在指定卷 opensurge-backups 下，不自动删除。新容器出现后连续两次检查 DNS、TUN、网关和转发，另测实际代理。外网不可用本身不回滚；本地检查持续 120 秒失败且目标、原配置、启动意图、归档校验均一致才用旧镜像重建运行服务一次。安装器未启动目标、用户已停机、配置变化等情况只报告，不擅自覆盖。镜像回退不伪造应用中心包版本，需管理员用旧包核对恢复。Bark 网络通知启用时发送备份、升级和回退结果。
+
+## AI 检测与评分
+
+24 小时通用成功率、服务可达性、延迟、首字节、波动、失败次数和倍率权重依次为 30、25、15、10、10、5、5。各服务单独计算，低样本使用先验估计；通用数据按小时分桶、时间戳去重。连续三次通用失败暂时隔离，至少十分钟且最近两次成功后重新入选。仅排序智能服务备用，最多实测三名；优先机场加 5 分，倍率从名称推断，未知不剔除。手动出口查询只看当前成员到 Cloudflare 的出口，不保证所有目的地一致。七天趋势按预期匿名 HTTP 状态计算，旧数据不足不补造。自定义监控由管理员在 `state/store/ai-health/extra.json` 设置至多 6 项，例如 `[{"group":"GPT","host":"example.org"}]`；只允许受信任的公共域名，请勿配置内网地址。重启控制服务后检查 HTTPS 根路径，遵循既有路由，仅监控不切换。

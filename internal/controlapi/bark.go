@@ -68,7 +68,7 @@ func (b *barkNotifier) key() string {
 
 func (b *barkNotifier) allowed(category string) bool {
 	p := b.settings
-	return p.Enabled && (category == "test" || category == "ai" && p.AI || category == "network" && p.Network || category == "subscriptions" && p.Subscriptions)
+	return p.Enabled && (category == "test" || category == "ai" && p.AI || (category == "network" || category == "backup") && p.Network || category == "subscriptions" && p.Subscriptions)
 }
 
 func (b *barkNotifier) notify(category, body string) {

@@ -2,6 +2,7 @@ package route
 
 import (
 	"context"
+	"io"
 	"net"
 	std "net/http"
 	"net/netip"
@@ -24,7 +25,7 @@ func probeAIEndpoint(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
 		return
 	}
-	endpoint := map[string]string{"chatgpt": "chatgpt.com/", "openai": "api.openai.com/v1/models", "claude": "claude.ai/", "anthropic": "api.anthropic.com/v1/models", "antigravity": "antigravity.google/", "cloudcode": "cloudcode-pa.googleapis.com/", "daily": "daily-cloudcode-pa.googleapis.com/"}[input.Target]
+	endpoint := map[string]string{"exit": "www.cloudflare.com/cdn-cgi/trace", "chatgpt": "chatgpt.com/", "openai": "api.openai.com/v1/models", "claude": "claude.ai/", "anthropic": "api.anthropic.com/v1/models", "antigravity": "antigravity.google/", "cloudcode": "cloudcode-pa.googleapis.com/", "daily": "daily-cloudcode-pa.googleapis.com/"}[input.Target]
 	if endpoint == "" {
 		w.WriteHeader(400)
 		return
@@ -57,11 +58,37 @@ func probeAIEndpoint(w http.ResponseWriter, r *http.Request) {
 		return selected.DialContext(ctx, &meta)
 	}}
 	defer tr.CloseIdleConnections()
+	start := time.Now()
 	resp, err := tr.RoundTrip(req)
+	elapsed := time.Since(start).Milliseconds()
+	if elapsed < 1 {
+		elapsed = 1
+	}
 	if err != nil {
 		render.JSON(w, r, render.M{"code": -1})
 		return
 	}
 	defer resp.Body.Close()
-	render.JSON(w, r, render.M{"code": resp.StatusCode, "challenge": resp.Header.Get("cf-mitigated") == "challenge"})
+	if input.Target == "exit" {
+		raw, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		ip, loc := "", ""
+		if err == nil && resp.StatusCode == 200 {
+			for _, line := range strings.Split(string(raw), "\n") {
+				k, v, _ := strings.Cut(line, "=")
+				switch k {
+				case "ip":
+					if a, e := netip.ParseAddr(v); e == nil && a.IsGlobalUnicast() && !a.IsPrivate() {
+						ip = a.String()
+					}
+				case "loc":
+					if len(v) == 2 && v[0] >= 'A' && v[0] <= 'Z' && v[1] >= 'A' && v[1] <= 'Z' {
+						loc = v
+					}
+				}
+			}
+		}
+		render.JSON(w, r, render.M{"code": resp.StatusCode, "ip": ip, "country": loc})
+		return
+	}
+	render.JSON(w, r, render.M{"code": resp.StatusCode, "ms": elapsed, "challenge": resp.Header.Get("cf-mitigated") == "challenge"})
 }

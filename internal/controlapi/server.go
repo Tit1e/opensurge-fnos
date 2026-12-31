@@ -114,6 +114,7 @@ type Server struct {
 
 	mu          sync.Mutex
 	lifecycleMu sync.Mutex
+	historyMu   sync.Mutex
 	sourcesMu   sync.Mutex
 	sessions    map[string]time.Time
 	bootstraps  map[string]bootstrapGrant
@@ -348,6 +349,13 @@ func (s *Server) Handler() http.Handler {
 
 func (s *Server) routes(auth func(http.Handler) http.Handler, local bool) http.Handler {
 	mux := http.NewServeMux()
+	if _, direct := s.runner.(DirectRunner); s.lanMode() && direct {
+		authorize := auth
+		auth = func(next http.Handler) http.Handler { return authorize(s.configHistory(next)) }
+		for _, method := range []string{"GET", "POST", "PUT"} {
+			mux.Handle(method+" /api/v1/backups", auth(http.HandlerFunc(s.handleBackups)))
+		}
+	}
 	if local || s.lanMode() {
 		mux.HandleFunc("GET /enter", s.handleEnter)
 		mux.HandleFunc("GET /bootstrap", s.exchangeBootstrap)
@@ -409,6 +417,8 @@ func (s *Server) routes(auth func(http.Handler) http.Handler, local bool) http.H
 		mux.Handle("GET /api/v1/bark", auth(http.HandlerFunc(s.handleBark)))
 		mux.Handle("PUT /api/v1/bark", auth(http.HandlerFunc(s.handleBark)))
 		mux.Handle("POST /api/v1/bark/test", auth(http.HandlerFunc(s.handleBark)))
+		mux.Handle("POST /api/v1/ai-health/probe", auth(http.HandlerFunc(s.handleAITools)))
+		mux.Handle("PUT /api/v1/ai-health/policy", auth(http.HandlerFunc(s.handleAIPolicy)))
 		mux.Handle("GET /api/v1/ai-health", auth(http.HandlerFunc(s.handleAIHealth)))
 		mux.Handle("POST /api/v1/ai-health/tests", auth(http.HandlerFunc(s.handleAIHealth)))
 		mux.Handle("PUT /api/v1/ai-health/settings", auth(http.HandlerFunc(s.handleAIHealth)))
@@ -814,7 +824,7 @@ func allowedWebPath(value string) string {
 	switch value {
 	case "network", "recovery":
 		return "network"
-	case "sources", "devices", "policies", "connectivity", "ai-health", "notifications", "diagnostics", "connections":
+	case "sources", "devices", "policies", "connectivity", "ai-health", "notifications", "backups", "diagnostics", "connections":
 		return value
 	default:
 		return "dashboard"

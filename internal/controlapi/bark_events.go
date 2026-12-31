@@ -15,7 +15,11 @@ import (
 func (b *barkNotifier) aiResult(e aiSwitch) {
 	result := map[string]string{"switched": "已切换同地区节点，入口复测通过", "rolled_back": "备用节点复测未通过，已回退", "unconfirmed": "切换结果待核实", "no_candidate": "暂未找到可用备用节点"}[e.State]
 	if result != "" {
-		b.notify("ai", e.Service+"："+result+"。详情见 AI 健康。")
+		reason := "入口故障"
+		if e.Reason == "slow" {
+			reason = "持续慢响应"
+		}
+		b.notify("ai", e.Service+"："+reason+"，"+result+"。详情见 AI 健康。")
 	}
 }
 

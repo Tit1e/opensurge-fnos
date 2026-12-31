@@ -17,25 +17,31 @@ import (
 )
 
 type aiMonitor struct {
-	mu      sync.Mutex
-	fail    aiFailover
-	dir     string
-	enabled map[string]bool
-	history []aiSample
-	busy    bool
-	last    time.Time
-	warning string
-	probe   func(context.Context, config.Config, aiTarget) aiSample
+	mu         sync.Mutex
+	progress   map[string]int
+	custom     []aiTarget
+	lastManual time.Time
+	quality    qualityBook
+	fail       aiFailover
+	dir        string
+	enabled    map[string]bool
+	history    []aiSample
+	busy       bool
+	last       time.Time
+	warning    string
+	probe      func(context.Context, config.Config, aiTarget) aiSample
 }
 
 // 每小时一个文件，按 25 个槽轮换，避免每分钟重写整个 24 小时的记录。
 func (m *aiMonitor) bucket(hour int64) string {
-	return filepath.Join(m.dir, strconv.FormatInt(hour%25, 10)+".json")
+	return filepath.Join(m.dir, "week-"+strconv.FormatInt(hour%169, 10)+".json")
 }
 
 func newAIMonitor(store string) *aiMonitor {
 	m := &aiMonitor{dir: filepath.Join(store, "ai-health"), enabled: map[string]bool{"GPT": true, "Claude": true, "Antigravity": true}, probe: probeAI}
 	m.loadFailover()
+	m.loadQuality()
+	m.loadExtra()
 	data, err := os.ReadFile(filepath.Join(m.dir, "settings.json"))
 	if !errors.Is(err, os.ErrNotExist) {
 		var settings map[string]bool
@@ -57,8 +63,11 @@ func newAIMonitor(store string) *aiMonitor {
 		}
 	}
 	now := time.Now().Unix()
-	for hour := now/3600 - 24; hour <= now/3600; hour++ {
+	for hour := now/3600 - 168; hour <= now/3600; hour++ {
 		raw, err := os.ReadFile(m.bucket(hour))
+		if errors.Is(err, os.ErrNotExist) {
+			raw, err = os.ReadFile(filepath.Join(m.dir, strconv.FormatInt(hour%25, 10)+".json"))
+		}
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
@@ -68,7 +77,7 @@ func newAIMonitor(store string) *aiMonitor {
 			continue
 		}
 		for _, r := range rows {
-			if r.At/3600 == hour && r.At > now-86400 && r.At <= now {
+			if r.At/3600 == hour && r.At > now-7*86400 && r.At <= now {
 				m.history = append(m.history, r)
 			}
 		}
@@ -77,7 +86,7 @@ func newAIMonitor(store string) *aiMonitor {
 }
 
 func (m *aiMonitor) record(rows []aiSample, now int64) {
-	m.history = slices.DeleteFunc(m.history, func(x aiSample) bool { return x.At <= now-86400 || x.At > now })
+	m.history = slices.DeleteFunc(m.history, func(x aiSample) bool { return x.At <= now-7*86400 || x.At > now })
 	m.history = append(m.history, rows...)
 	hours := map[int64]bool{}
 	for _, r := range rows {
@@ -98,6 +107,9 @@ func (m *aiMonitor) record(rows []aiSample, now int64) {
 }
 
 type aiReport struct {
+	Progress int             `json:"progress"`
+	Daily    [7]periodCount  `json:"daily"`
+	Hourly   [24]periodCount `json:"hourly"`
 	aiTarget
 	Latest    *aiSample  `json:"latest,omitempty"`
 	Count     int        `json:"count"`
@@ -107,15 +119,23 @@ type aiReport struct {
 }
 
 func (m *aiMonitor) reports(detail string, now int64) []aiReport {
-	reports := make([]aiReport, len(aiTargets))
-	for i, t := range aiTargets {
+	reports := make([]aiReport, len(aiTargets)+len(m.custom))
+	for i, t := range m.targets() {
 		r := &reports[i]
 		r.aiTarget = t
+		if time.Since(m.last) < 100*time.Second {
+			r.Progress = m.progress[t.ID]
+		}
 		for j := len(m.history) - 1; j >= 0; j-- {
 			x := &m.history[j]
-			if x.ID != t.ID || x.At <= now-86400 || x.At > now {
+			if x.ID != t.ID || x.At <= now-7*86400 || x.At > now {
 				continue
 			}
+			r.Daily[6-(now-x.At)/86400].add(*x)
+			if x.At <= now-86400 {
+				continue
+			}
+			r.Hourly[23-(now-x.At)/3600].add(*x)
 			if r.Latest == nil {
 				r.Latest = x
 			}
@@ -163,7 +183,7 @@ func (s *Server) checkAIRound(parent context.Context, id string, scheduled bool)
 		return "busy"
 	}
 	var targets []aiTarget
-	for _, t := range aiTargets {
+	for _, t := range m.targets() {
 		if (id == "" && m.enabled[t.Group]) || id == t.ID {
 			targets = append(targets, t)
 		}
@@ -215,6 +235,7 @@ func (s *Server) checkAIRound(parent context.Context, id string, scheduled bool)
 			if len(x.Chain) > 0 {
 				x.Provider = names[x.Chain[len(x.Chain)-1]]
 			}
+			x.Manual = !scheduled
 			rows[i] = x
 		}()
 	}
@@ -224,6 +245,9 @@ func (s *Server) checkAIRound(parent context.Context, id string, scheduled bool)
 	}
 	m.mu.Lock()
 	m.record(rows, time.Now().Unix())
+	if scheduled && healthErr == nil {
+		m.updateQuality(snapshot.Proxies, time.Now().Unix())
+	}
 	m.mu.Unlock()
 	if scheduled && healthErr == nil {
 		s.failoverAI(parent, cfg, rows, snapshot.Proxies)
@@ -275,9 +299,10 @@ func (s *Server) handleAIHealth(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		m.fail.reset(req.Group)
+		m.progress = nil
 		if m.warning == "settings" {
 			m.warning = ""
 		}
 	}
-	writeJSON(w, 200, map[string]any{"schema_version": SchemaVersion, "busy": m.busy, "enabled": m.enabled, "warning": m.warning, "switch_blocked": m.fail.blocked, "modes": modes, "switches": m.fail.Events, "targets": m.reports(r.URL.Query().Get("detail"), time.Now().Unix())})
+	writeJSON(w, 200, map[string]any{"schema_version": SchemaVersion, "busy": m.busy, "enabled": m.enabled, "warning": m.warning, "switch_blocked": m.fail.blocked, "modes": modes, "ranking": m.quality.Ranks, "policy": m.quality.Policy, "switches": m.fail.Events, "targets": m.reports(r.URL.Query().Get("detail"), time.Now().Unix())})
 }

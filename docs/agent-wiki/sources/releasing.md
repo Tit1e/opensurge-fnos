@@ -26,7 +26,7 @@ make gui-installer
 内容、构建脚本、Go 工具链、目标架构、版本、构建参数生成缓存键。缓存中的来源记录
 必须完全匹配，且可执行文件摘要必须一致，才复制到本次 staging；否则重新构建、
 通过核心源码测试后发布缓存。构建期间输入变化或测试/编译失败不得发布缓存。
-当前 `1.19.35-opensurge.3` 的冷构建还要核对上游 `go.sum` 固定的
+当前 `1.19.35-opensurge.4` 的冷构建还要核对上游 `go.sum` 固定的
 MetaCubeX/sing-tun `v0.4.30`，并在临时副本应用传输层输入校验补丁。依赖测试使用
 mihomo 实际选中的模块图和 `with_gvisor` 标签。共享 Go 模块缓存保留原版源码。
 飞牛智能切换要求 `0004-ai-probe.patch` 与 `overlay/ai_probe.go` 一并构建，只探测固定 AI 端点，不走 URLTest。

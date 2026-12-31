@@ -9,6 +9,7 @@ describe('release display version', () => {
     ['v0.2.4-next', 'v0.2.4-next · Wind Rose'],
     ['v0.2.4', 'v0.2.4 · Wind Rose'],
     ['v0.4.0', 'v0.4.0'],
+    ['v0.4.1', 'v0.4.1'],
     ['unknown', 'unknown'],
   ])('labels %s without losing its release suffix', (tag, label) => {
     expect(releaseDisplayVersion(tag)).toBe(label)

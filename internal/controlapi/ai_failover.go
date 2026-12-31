@@ -15,16 +15,21 @@ import (
 )
 
 type aiSwitch struct {
-	At      int64  `json:"at"`
-	Service string `json:"service"`
-	Target  string `json:"target"`
-	Region  string `json:"region"`
-	From    string `json:"from"`
-	To      string `json:"to,omitempty"`
-	State   string `json:"state"`
-	Reason  string `json:"reason"`
+	At        int64  `json:"at"`
+	Service   string `json:"service"`
+	Target    string `json:"target"`
+	Region    string `json:"region"`
+	From      string `json:"from"`
+	To        string `json:"to,omitempty"`
+	State     string `json:"state"`
+	Reason    string `json:"reason"`
+	Baseline  int64  `json:"baseline,omitempty"`
+	Candidate int64  `json:"candidate_ms,omitempty"`
+	Score     int    `json:"score,omitempty"`
 }
 type aiStreak struct {
+	slow  bool
+	first [3]int64
 	route aiRoute
 	at    int64
 	n     int
@@ -124,20 +129,22 @@ func (r aiRoute) candidates(by map[string]mihomo.ProxyGroup, health []mihomo.Pro
 		out = append(out, p)
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].DelayMS < out[j].DelayMS })
-	return out[:min(3, len(out))]
+	return out
 }
 
 func (f *aiFailover) ready(r aiRoute, t aiTarget, x aiSample) bool {
 	// 必须有同一个策略和出口的连续定时样本。没有捕获到连接时不猜测归属。
-	bad := x.Status == "timeout" || x.Status == "tls_error" || x.Status == "connection_error" || x.Status == "server_error"
-	if !bad || len(x.Chain) < 3 || !slices.Contains(x.Chain, r.service) || !slices.Contains(x.Chain, r.selector) || x.Chain[len(x.Chain)-1] != r.leaf {
+	bad := hardFailure(x.Status)
+	slow := goodAI(x.Status) && x.First > 3000
+	if (!bad && !slow) || len(x.Chain) < 3 || !slices.Contains(x.Chain, r.service) || !slices.Contains(x.Chain, r.selector) || x.Chain[len(x.Chain)-1] != r.leaf {
 		delete(f.streak, t.ID)
 		return false
 	}
 	a := f.streak[t.ID]
-	if a.route != r || x.At-a.at > 100 || x.At <= a.at {
-		a = aiStreak{route: r}
+	if a.slow != slow || a.route != r || x.At-a.at > 100 || x.At <= a.at {
+		a = aiStreak{route: r, slow: slow}
 	}
+	a.first[a.n%3] = x.First
 	a.n++
 	a.at = x.At
 	f.streak[t.ID] = a
@@ -180,6 +187,16 @@ func (s *Server) failoverAI(parent context.Context, cfg config.Config, rows []ai
 	}
 	by := aiGroups(groups)
 	m := s.aiHealth
+	defer func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		m.progress = map[string]int{}
+		for id, item := range m.fail.streak {
+			if time.Now().Unix()-item.at <= 100 {
+				m.progress[id] = min(3, item.n)
+			}
+		}
+	}()
 	for _, t := range aiTargets {
 		r, ok := currentAI(by, t.Group)
 		if !ok {
@@ -206,6 +223,10 @@ func (s *Server) failoverAI(parent context.Context, cfg config.Config, rows []ai
 				}
 			}
 		}
+		if missing && goodAI(sample.Status) {
+			delete(m.fail.streak, t.ID)
+			continue
+		}
 		if !m.fail.ready(r, t, sample) {
 			continue
 		}
@@ -221,9 +242,14 @@ func (s *Server) failoverAI(parent context.Context, cfg config.Config, rows []ai
 			}
 		}
 		event := aiSwitch{Reason: sample.Status, At: time.Now().Unix(), Service: t.Group, Target: t.ID, Region: r.region, From: r.leaf, State: "no_candidate"}
-		for _, candidate := range r.candidates(by, health) {
-			code, challenge := mihomo.ProbeAIProvider(ctx, cfg, r.selector, t.ID, candidate)
-			if !goodAI(aiStatus(t.ID, code, challenge, "")) {
+		streak := m.fail.streak[t.ID]
+		if streak.slow {
+			event.Reason = "slow"
+			event.Baseline = min(streak.first[0], streak.first[1], streak.first[2])
+		}
+		for _, candidate := range m.rankedCandidates(r, by, health) {
+			ms, ok := testAlternative(ctx, cfg, r, t, candidate, event.Baseline)
+			if !ok {
 				continue
 			}
 			// 用户改选、订阅刷新或地区自动组换了出口时，放弃过时的决策。
@@ -231,11 +257,13 @@ func (s *Server) failoverAI(parent context.Context, cfg config.Config, rows []ai
 				return
 			}
 			event.To = candidate.Name
+			event.Candidate = ms
+			event.Score = m.quality.lookup(r.service, candidate.ProbeID).Score
 			event.State = "pending"
 			if !m.saveSwitch(event, false) {
 				return
 			}
-			event.State = s.commitAI(ctx, cfg, r, t, candidate)
+			event.State = s.commitAI(ctx, cfg, r, t, candidate, event.Baseline)
 			m.saveSwitch(event, true)
 			s.bark.aiResult(event)
 			m.fail.reset(t.Group)
@@ -260,7 +288,7 @@ func (s *Server) sameAIRoute(ctx context.Context, cfg config.Config, want aiRout
 	return ok && actual == want && memberID(by[want.selector], node.Name) == node.ProbeID && memberID(by[want.region], node.Name) == node.ProbeID
 }
 
-func (s *Server) commitAI(ctx context.Context, cfg config.Config, r aiRoute, t aiTarget, node mihomo.ProxyHealth) string {
+func (s *Server) commitAI(ctx context.Context, cfg config.Config, r aiRoute, t aiTarget, node mihomo.ProxyHealth, baseline int64) string {
 	// 只写独立子组。即使请求超时，也先回读确认，绝不重发或覆盖用户的顶层选择。
 	if ctx.Err() != nil || !s.sameAIRoute(ctx, cfg, r, node) {
 		return "unconfirmed"
@@ -282,7 +310,7 @@ func (s *Server) commitAI(ctx context.Context, cfg config.Config, r aiRoute, t a
 		s.aiHealth.record([]aiSample{sample}, time.Now().Unix())
 		s.aiHealth.mu.Unlock()
 	}
-	if goodAI(sample.Status) && len(sample.Chain) > 0 && sample.Chain[len(sample.Chain)-1] == node.Name && slices.Contains(sample.Chain, r.selector) {
+	if improved(baseline, sample.First) && goodAI(sample.Status) && len(sample.Chain) > 0 && sample.Chain[len(sample.Chain)-1] == node.Name && slices.Contains(sample.Chain, r.selector) {
 		return "switched"
 	}
 	if !s.sameAIRoute(confirm, cfg, after, node) {
@@ -301,6 +329,8 @@ func (s *Server) commitAI(ctx context.Context, cfg config.Config, r aiRoute, t a
 // 页面只展示当前策略确实支持的选项，未能读取内核时不猜测开关状态。
 type aiMode struct {
 	Selected string   `json:"selected"`
+	Current  string   `json:"current"`
+	Members  []string `json:"members"`
 	Options  []string `json:"options"`
 	Region   string   `json:"region,omitempty"`
 	Active   bool     `json:"active"`
@@ -323,7 +353,12 @@ func (s *Server) aiModes(ctx context.Context) map[string]aiMode {
 			continue
 		}
 		mode := aiMode{Selected: parent.Selected}
-		_, mode.Active = currentAI(by, name)
+		route, active := currentAI(by, name)
+		mode.Active = active
+		if active {
+			mode.Current = route.probeID
+			mode.Members = by[route.selector].OptionProbeIDs
+		}
 		for _, region := range mihomo.AIRegions {
 			option := mihomo.AISelector(name, region)
 			if slices.Contains(parent.Options, option) && slices.Contains(parent.Options, region) {

@@ -19,7 +19,7 @@
 > **v0.3.6 Verdilion** (device workbench, connections page, policy workspace,
 > Tailscale outbound, source snapshot export). Delivery:
 >
-> - Docker image `ghcr.io/tit1e/opensurge-fnos:v0.3.11` (`linux/amd64` + `linux/arm64`)
+> - Docker image `ghcr.io/tit1e/opensurge-fnos:v0.4.1` (`linux/amd64` + `linux/arm64`)
 > - Optional **fnOS App Center `.fpk`** package (recommended for end users)
 >
 > | Audience | Doc |
@@ -96,6 +96,10 @@ The repository is also designed as an
 project knowledge is versioned beside the code, risky network behavior has
 executable proof gates, and virtual-lab plus real-device evidence is fed back
 into the next engineering loop.
+
+### AI quality and configuration history (fnOS v0.4.1)
+
+Smart selectors check three consecutive slow responses (>3s), require two tests of a same-region alternative at least 30% faster, then recheck the new selection. Exit lookup via Cloudflare Trace is manual. Node scores rank alternatives only. Configuration history is separate from full archives created by the host upgrade guard. See the fnOS user guide for scope and recovery limitations.
 
 ### Bark notifications (fnOS v0.3.10)
 

@@ -112,29 +112,39 @@ func appendAISelectors(p *importedProfile) {
 	}
 }
 
-// 内核只返回固定目标的状态码与验证标记，不调用 URLTest，不携带用户凭据。
+type AIResult struct {
+	Code      int    `json:"code"`
+	Challenge bool   `json:"challenge"`
+	MS        int64  `json:"ms"`
+	IP        string `json:"ip,omitempty"`
+	Country   string `json:"country,omitempty"`
+}
+
 func ProbeAIProvider(ctx context.Context, cfg config.Config, group, target string, node ProxyHealth) (int, bool) {
+	r := CheckAIProvider(ctx, cfg, group, target, node)
+	return r.Code, r.Challenge
+}
+
+// 仅限内核固定目标，独立拨号，不污染 URLTest 历史。
+func CheckAIProvider(ctx context.Context, cfg config.Config, group, target string, node ProxyHealth) AIResult {
 	if !IsAISelector(group) || node.Provider == "" {
-		return 0, false
+		return AIResult{}
 	}
 	body, _ := json.Marshal(map[string]string{"target": target, "name": node.Name, "provider": node.Provider})
 	req, err := newAPIRequest(ctx, cfg, http.MethodPost, "/proxies/"+url.PathEscape(group)+"/ai-probe", bytes.NewReader(body))
 	if err != nil {
-		return 0, false
+		return AIResult{}
 	}
 	req.Header.Set("Content-Type", "application/json")
 	client := http.Client{Timeout: 6 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
 	if err != nil {
-		return 0, false
+		return AIResult{}
 	}
 	defer resp.Body.Close()
-	var result struct {
-		Code      int
-		Challenge bool
-	}
+	var result AIResult
 	if resp.StatusCode != 200 || json.NewDecoder(resp.Body).Decode(&result) != nil {
-		return 0, false
+		return AIResult{}
 	}
-	return result.Code, result.Challenge
+	return result
 }

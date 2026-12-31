@@ -8,7 +8,7 @@ places this notice and the referenced license texts under
 ## mihomo
 
 - Upstream base version: `1.19.35`
-- Distributed OpenSurge build version: `1.19.35-opensurge.3`
+- Distributed OpenSurge build version: `1.19.35-opensurge.4`
 - License: `GPL-3.0-only`
 - Distributed form: architecture-specific binaries compiled from the pinned
   upstream source with the patches stored under `patches/mihomo`. The

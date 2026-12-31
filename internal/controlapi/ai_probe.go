@@ -39,6 +39,7 @@ var aiTargets = []aiTarget{
 }
 
 type aiSample struct {
+	Manual   bool     `json:"manual,omitempty"`
 	ID       string   `json:"id"`
 	At       int64    `json:"at"`
 	Status   string   `json:"status"`
