@@ -1,5 +1,5 @@
 <div align="center">
-  <h1>OpenSurge fnOS Edition</h1>
+  <h1>OpenSurge for fnOS</h1>
   <p><strong>把飞牛 NAS 变成可按设备分流的 Surge 风格全屋透明代理网关——以旁路由形态运行，Docker 交付</strong></p>
   <p>
     <img alt="fnOS / Debian 12" src="https://img.shields.io/badge/fnOS-Debian%2012-0b8f5f?style=flat-square">
@@ -41,7 +41,7 @@
   </table>
 </div>
 
-OpenSurge fnOS Edition 是把飞牛 NAS 变成 Surge 风格全屋透明代理网关的开源项目。
+OpenSurge for fnOS 是把飞牛 NAS 变成 Surge 风格全屋透明代理网关的开源项目。
 飞牛版支持 IPv4 旁路由。主路由继续提供 DHCP，接入设备使用稳定 IPv4，并将网关和 DNS 指向 NAS。飞牛版不接管 DHCP、不更改宿主机网卡或系统 DNS，也不提供 macOS 下游 IPv6 接管。
 
 - 可导入已有的 mihomo 配置或订阅，保留原有节点、代理组和规则
@@ -89,6 +89,10 @@ forwarding 提供原生网关路径。
 fnOS 部署后，Web GUI 默认在 **`http://<NAS-IP>:61767/enter`**（端口可在安装向导中修改）。
 首次登录或升级请读取 `state/store/initial-password`，登录后在快捷设置修改密码。不要把控制端口暴露到公网。
 详见 [飞牛应用中心安装手册](docs/fnos-port/FPK-USER-GUIDE.md) 与 [Docker 部署指南](docs/fnos-port/DEPLOY.md)。
+
+**OpenSurge for fnOS v0.4.4**
+
+统一飞牛控制台、命令行帮助和安装文档的产品名称。网络提示按 NAS 的 IPv4 旁路由模式展示，保留设备名称、订阅地址和现有配置。
 
 **家庭网络总览与域名路由查询（飞牛版 v0.4.3）**
 
@@ -179,8 +183,8 @@ make control-build
 
 交付走 Docker 镜像 + 可选 fpk 包装：
 
-- 镜像：`ghcr.io/tit1e/opensurge-fnos:v0.4.3`（多架构）
-- 推镜像：`make docker-push-multiarch VERSION=v0.4.3`（调试用 `make docker-push-dev`）
+- 镜像：`ghcr.io/tit1e/opensurge-fnos:v0.4.4`（多架构）
+- 推镜像：`make docker-push-multiarch VERSION=v0.4.4`（调试用 `make docker-push-dev`）
 - 用户安装：见 [飞牛应用中心安装手册](docs/fnos-port/FPK-USER-GUIDE.md)
 - Compose 手工部署：见 [Docker 部署指南](docs/fnos-port/DEPLOY.md)
 
@@ -244,7 +248,7 @@ TUN 错误补充冲突路由的接口/网关信息。默认不支持两个全局
 
 ## mihomo profile
 
-OpenSurge fnOS Edition 可以渲染托管的 mihomo 配置，也可以导入已有 mihomo profile。
+OpenSurge for fnOS 可以渲染托管的 mihomo 配置，也可以导入已有 mihomo profile。
 在 imported 模式下，OpenSurge 仍然接管 LAN 绑定、`allow-lan`、DNS 监听与
 fake-IP 网段、TUN、`external-controller` 和 runtime 路径等网关关键字段。导入的
 profile 会贡献 `proxies`、`proxy-providers`、`proxy-groups`、`rule-providers`、
@@ -442,7 +446,7 @@ Virtual Lab 不能替代真实设备行为，一次真机 smoke 也不能替代�
 
 ## 许可证
 
-OpenSurge fnOS Edition 自有代码以及未另行声明的资产采用
+OpenSurge for fnOS 自有代码以及未另行声明的资产采用
 [GNU General Public License version 3 only](LICENSE)（`GPL-3.0-only`）。随包分发的
 第三方程序与库继续保留各自许可证；详见
 [第三方声明](THIRD_PARTY_NOTICES.md)，其中包含内置 mihomo、dnsmasq 准确版本的

@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	goruntime "runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -65,7 +66,7 @@ func run(args []string) int {
 	outputFormat := fs.String("format", "text", "output format: text or json")
 	policyGroup := fs.String("group", "", "mihomo policy group name")
 	policyName := fs.String("policy", "", "mihomo policy name to select")
-	localMode := fs.String("mode", "", "local Mac routing mode: rule, global, or direct")
+	localMode := fs.String("mode", "", "gateway-local routing mode: rule, global, or direct")
 	deviceID := fs.String("device", "", "configured device id")
 	deviceSlot := fs.String("slot", "default", "device policy slot: default or a rule id")
 	providerName := fs.String("provider", "", "mihomo proxy provider name")
@@ -199,7 +200,7 @@ func run(args []string) int {
 		fmt.Print(formatProxyGroups(groups))
 	case "policy-select":
 		if mihomo.IsLocalRoutingGroup(*policyGroup) {
-			return writeErrorMessageExit(command, jsonOutput, 1, "policy-select: use local-routing-set to change OpenSurge local Mac routing groups")
+			return writeErrorMessageExit(command, jsonOutput, 1, "policy-select: use local-routing-set to change OpenSurge gateway-local routing groups")
 		}
 		groups, err := fetchProxyGroups(ctx, cfg)
 		if err != nil {
@@ -279,7 +280,7 @@ func run(args []string) int {
 		fmt.Print(formatProviders(providers))
 	case "provider-update":
 		if mihomo.IsLocalRoutingGroup(*providerName) {
-			return writeErrorMessageExit(command, jsonOutput, 1, "provider-update: OpenSurge local Mac routing groups are internal and cannot be refreshed")
+			return writeErrorMessageExit(command, jsonOutput, 1, "provider-update: OpenSurge gateway-local routing groups are internal and cannot be refreshed")
 		}
 		provider, err := updateProxyProvider(ctx, cfg, *providerName)
 		if err != nil {
@@ -534,7 +535,7 @@ func validatePolicySelection(groups []mihomo.ProxyGroup, groupName, selected str
 
 func formatLocalRouting(snapshot mihomo.LocalRoutingSnapshot) string {
 	var out strings.Builder
-	fmt.Fprintf(&out, "Mac local traffic mode: %s\n", snapshot.Mode)
+	fmt.Fprintf(&out, "Gateway-local traffic mode: %s\n", snapshot.Mode)
 	if snapshot.GlobalGroup != nil {
 		fmt.Fprintf(&out, "Global policy: %s\n", snapshot.GlobalGroup.Selected)
 	}
@@ -1056,7 +1057,11 @@ func stringMetadata(metadata map[string]any, key string) string {
 }
 
 func printUsage(out *os.File) {
-	fmt.Fprintf(out, `OpenSurge for Mac
+	product := "OpenSurge for Mac"
+	if goruntime.GOOS == "linux" {
+		product = "OpenSurge for fnOS"
+	}
+	fmt.Fprintf(out, `%s
 
 Usage:
   omg <command> [--config <path>]
@@ -1066,7 +1071,7 @@ Commands:
   stop     stop gateway services and clean runtime state
   reload   validate desired configuration, then stop and restart gateway services
   restart-mihomo
-           validate and restart only mihomo, preserving DHCP/DNS, PF, and forwarding
+           validate and restart only mihomo, preserving DHCP/DNS, firewall rules, and forwarding
   status   print gateway status
   doctor   run environment checks
   leases   print DHCP leases
@@ -1078,9 +1083,9 @@ Commands:
   policy-select --group <name> --policy <name>
            switch the selected policy in a mihomo policy group
   local-routing
-           print the Mac-only rule/global/direct routing mode
+           print the gateway-local rule/global/direct routing mode
   local-routing-set --mode <rule|global|direct> [--policy <name>]
-           switch only Mac TUN and loopback explicit-proxy traffic
+           switch only local TUN and loopback explicit-proxy traffic
   device-policy-select --device <id> --slot <default|rule-id> --policy <name>
            switch one configured device's independent policy selector
   connections
@@ -1095,5 +1100,5 @@ Commands:
            render and validate the final mihomo config without starting services
 
 Default config: %s
-`, defaultConfigPath)
+`, product, defaultConfigPath)
 }

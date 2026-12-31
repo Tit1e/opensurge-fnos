@@ -1,3 +1,4 @@
+import { isNASBrowser } from '../lanAccess'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
 import type { LocalRouting, LocalRoutingMode, ProxyHealthEntry } from '../types'
@@ -83,7 +84,7 @@ export function LocalRoutingCard({
   const udpRejected = routing?.mode === 'global' && routing.udp_behavior === 'reject'
   const runtimeWarning = udpRejected ? '' : routing?.warning
   return <article className="this-mac local-routing-card">
-    <div className="local-mac-heading"><span className="local-mac-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="3" y="4" width="18" height="13" rx="2" /><path d="M8 21h8m-4-4v4" /></svg></span><div><h2>{t('当前 Mac 的设备设置')}</h2><p>{interfaceName || 'Mac'} · {lanIP || t('本机网络')}</p></div><span className="effect-badge live">{t('仅影响本机')}</span></div>
+    <div className="local-mac-heading"><span className="local-mac-symbol" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><rect x="3" y="4" width="18" height="13" rx="2" /><path d="M8 21h8m-4-4v4" /></svg></span><div><h2>{t('当前 Mac 的设备设置')}</h2><p>{interfaceName || (isNASBrowser() ? 'NAS' : 'Mac')} · {lanIP || t('本机网络')}</p></div><span className="effect-badge live">{t('仅影响本机')}</span></div>
     <div className="local-mode-switch" role="group" aria-label={t('这台 Mac 的出口方式')}>
       {(['rule', 'global', 'direct'] as const).map(mode => <button
         key={mode}

@@ -45,7 +45,7 @@ export function BrowserApp() {
   if (session?.mode === 'local' || session?.authenticated) return <App />
   return <main className="lan-login"><section className="lan-login-card">
     <img src="/opensurge-icon.png" alt="" width="64" height="64" />
-    <h1>OpenSurge <span>{session?.fnos ? 'fnOS' : 'for Mac'}</span></h1>
+    <h1>OpenSurge{session && <span> {session.fnos ? 'for fnOS' : 'for Mac'}</span>}</h1>
     <p>{t('局域网管理')}</p>
     {session ? <form onSubmit={event => void login(event)}>
       {expired && <p role="status">{t('登录已过期或已退出，请重新输入管理密码。')}</p>}

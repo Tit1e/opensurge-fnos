@@ -5,14 +5,9 @@
 
 ## 产品方向
 
-- OpenSurge for Mac 是一个开源的 Surge for Mac 风格 macOS 网关与控制面，
-  核心能力是由 Mac 为下游设备承担全屋代理网关职责。
-- 桌面 App 与 Web GUI 承担主要操作，菜单栏负责状态、恢复提醒和入口，
-  CLI 用于运维、诊断、自动化与恢复。
-- 产品坚持 Mac-native、透明路由、可审计、可恢复与可验证的方向。
-- 产品统一使用 `OpenSurge for Mac` 名称，当前代理引擎是 `mihomo`。
-  `omg` 与 `open-mihomo-gateway` 是实现期遗留的技术命名，除非任务明确要求迁移，
-  否则不扩大为品牌名称。
+- 本分支产品全称 `OpenSurge for fnOS`，中文简称「OpenSurge 飞牛版」，应用中心短名称 `OpenSurge`。宿主机称「NAS 本机」，网关称「OpenSurge 网关」。
+- 飞牛版以 Docker 和 FPK 交付，由 Web 控制台管理 IPv4 旁路由。网卡由 fnOS 管理，DHCP 由主路由提供。飞牛专属行为以 [移植说明](docs/fnos-port/DESIGN.md) 和 [使用手册](docs/fnos-port/FPK-USER-GUIDE.md) 为准。
+- 保留上游 `OpenSurge for Mac` 专属界面、文档、发布流程和版权信息。共享界面按平台区分文案，不修改 API 标识、MAC 地址或用户命名。
 
 ## 协作与分支处理
 

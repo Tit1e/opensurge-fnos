@@ -1,6 +1,6 @@
-# 为 OpenSurge for Mac 做贡献
+# 为 OpenSurge for fnOS 做贡献
 
-感谢你关注 OpenSurge for Mac。
+感谢你关注 OpenSurge for fnOS。
 
 ## 开始之前
 

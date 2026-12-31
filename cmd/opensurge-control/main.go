@@ -42,7 +42,7 @@ func main() {
 		ExtraHosts:       extraHosts,
 		StoreDir:         *storeDir,
 		Runner:           runner,
-		Static:           webui.Handler(),
+		Static:           webui.Handler(strings.TrimSpace(*baseURL) != ""),
 		AutostartGateway: *autostartGateway,
 	})
 	if err != nil {

@@ -1,3 +1,4 @@
+import { isNASBrowser } from '../lanAccess'
 import { Select } from './Select'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../api'
@@ -405,7 +406,7 @@ function unique(values: string[]): string[] {
 
 function guidedSummary(draft: Draft, selectedPeerNames: string[]): string {
   const sources = []
-  if (draft.allow_mac) sources.push('Mac')
+  if (draft.allow_mac) sources.push(isNASBrowser() ? 'NAS' : 'Mac')
   if (draft.allow_all_devices) sources.push(t('全部设备'))
   else if (draft.allowed_devices.length) sources.push(t('{{count}} 台设备', { count: draft.allowed_devices.length }))
   const targets = []
@@ -434,7 +435,7 @@ function runtimeLabel(data: TailscaleResponse | null) {
 function accessSummary(settings?: TailscaleSettings) {
   if (!settings) return '—'
   const scopes = []
-  if (settings.allow_mac) scopes.push('Mac')
+  if (settings.allow_mac) scopes.push(isNASBrowser() ? 'NAS' : 'Mac')
   if (settings.allow_all_devices) scopes.push(t('全部设备'))
   else if (settings.allowed_devices.length) scopes.push(t('{{count}} 台设备', { count: settings.allowed_devices.length }))
   return scopes.join(' + ') || t('无')

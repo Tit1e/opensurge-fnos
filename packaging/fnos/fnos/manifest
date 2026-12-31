@@ -1,5 +1,5 @@
 appname         = opensurge
-version         = 0.4.3
+version         = 0.4.4
 display_name    = OpenSurge
 platform        = x86
 maintainer      = funchs
@@ -10,6 +10,6 @@ desktop_uidir   = ui
 desktop_applaunchname = opensurge.Application
 service_port    = 61767
 checkport       = false
-desc            = 飞牛 NAS 专版透明代理与智能分流方案，基于 mihomo + dnsmasq + nftables，提供 TUN 模式、域名嗅探、自定义 DNS、每设备策略等功能。原生适配 fnOS 网络环境，开箱即用。
+desc            = OpenSurge for fnOS 是运行于飞牛 NAS 的 IPv4 旁路由与智能分流应用，基于 mihomo + dnsmasq + nftables，提供 TUN 模式、域名嗅探、自定义 DNS、每设备策略等功能。原生适配 fnOS 网络环境，开箱即用。
 source          = thirdparty
 checksum        =

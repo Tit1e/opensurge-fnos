@@ -629,7 +629,7 @@ export function NetworkPage({ overview, onChanged, onNavigate, onNotify, onOpenC
     {config?.gateway.mode === 'same_wifi_dhcp' && !gatewayInterrupted && !needsReview && !unmatchedRuntime && <>
       {plan && <section className="section">
         <SectionTitle title="当前网络快照" subtitle={`${plan.snapshot.network_service} · ${plan.snapshot.interface}`} />
-        <div className="inventory"><span>Mac {plan.snapshot.ipv4}</span>{plan.snapshot.router && <span>Router <RouterAddress router={plan.snapshot.router} showHint /></span>}<span>{plan.snapshot.ipv6_default ? 'IPv6 default active' : 'No IPv6 default'}</span><span>{plan.protected_ipv4.length} protected IPv4</span></div>
+        <div className="inventory"><span>{isNASBrowser() ? 'NAS' : 'Mac'} {plan.snapshot.ipv4}</span>{plan.snapshot.router && <span>Router <RouterAddress router={plan.snapshot.router} showHint /></span>}<span>{plan.snapshot.ipv6_default ? 'IPv6 default active' : 'No IPv6 default'}</span><span>{plan.protected_ipv4.length} protected IPv4</span></div>
         <ValidationSummary title="当前网络检查" blockers={plan.blockers} warnings={plan.warnings} />
       </section>}
       {recoverySnapshot && <section className="section recovery-card">

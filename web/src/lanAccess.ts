@@ -1,5 +1,5 @@
 import { RequestError, request } from './api'
-import { t } from './i18n'
+import { setFnosLanguageContext, t } from './i18n'
 
 export type LANAddress = { interface: string; ipv4: string; prefix_len: number }
 export type LANSettings = LANAddress & { enabled: boolean; port: number }
@@ -12,7 +12,10 @@ export type LANAccess = LANSettings & {
 export type BrowserSession = { mode: 'local' | 'lan'; authenticated?: boolean; local_client?: boolean; fnos?: boolean }
 
 let browserSession: BrowserSession = { mode: 'local' }
-export function setBrowserSession(session: BrowserSession) { browserSession = session }
+export function setBrowserSession(session: BrowserSession) {
+  browserSession = session
+  setFnosLanguageContext(session.fnos === true)
+}
 export function isNASBrowser() { return browserSession.fnos === true }
 export function isLANBrowser() { return browserSession.mode === 'lan' }
 export function isRemoteLANBrowser() { return isLANBrowser() && !browserSession.local_client }

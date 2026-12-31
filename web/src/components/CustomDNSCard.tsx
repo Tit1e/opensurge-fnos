@@ -1,3 +1,4 @@
+import { isNASBrowser } from '../lanAccess'
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { t } from '../i18n'
@@ -243,8 +244,8 @@ export function CustomDNSCard({ saved, onSaved, onNotify, running, onApply, appl
       {preview && <div className="custom-dns-preview" role="region" aria-label={t('最终 DNS 配置')}>
         <h3>{t('最终 DNS 配置')}{previewSource && ' · ' + previewSource.name}</h3>
         <p>{t('预览以已保存的网络设置为准；配置检查不代表真实查询验收。')}</p>
-        <div className="custom-dns-actions"><span className={`pill ${preview.mac_ready ? 'ok' : ''}`}>{t('Mac TUN')} · {t(preview.mac_ready ? '配置前提满足' : '配置前提未满足')}</span><span className={`pill ${preview.downstream_ready ? 'ok' : ''}`}>{t('下游 DNS')} · {t(preview.downstream_ready ? '配置前提满足' : '配置前提未满足')}</span></div>
-        {(!preview.mac_ready || !preview.downstream_ready) && <button type="button" onClick={onCheckNetwork}>{t('前往网络设置检查')}</button>}
+        <div className="custom-dns-actions">{!isNASBrowser() && <span className={`pill ${preview.mac_ready ? 'ok' : ''}`}>{t('Mac TUN')} · {t(preview.mac_ready ? '配置前提满足' : '配置前提未满足')}</span>}<span className={`pill ${preview.downstream_ready ? 'ok' : ''}`}>{t('下游 DNS')} · {t(preview.downstream_ready ? '配置前提满足' : '配置前提未满足')}</span></div>
+        {((!isNASBrowser() && !preview.mac_ready) || !preview.downstream_ready) && <button type="button" onClick={onCheckNetwork}>{t('前往网络设置检查')}</button>}
         <ValidationSummary blockers={preview.blockers} warnings={preview.warnings} />
         {!preview.blockers.length && <p className="notice">{t('配置检查通过；应用时仍需通过引擎校验。')}</p>}
         <DNSChanges title={t('自定义内容变化')} changes={preview.changes} />
@@ -253,7 +254,7 @@ export function CustomDNSCard({ saved, onSaved, onNotify, running, onApply, appl
         <details><summary>{t('全局附加配置')}</summary><pre>{preview.overlay_yaml}</pre></details>
         <pre>{preview.final_yaml}</pre>
         <p className="muted">{t('hosts 先于上游策略匹配；更具体的域名可能优先于通配。节点和 Provider 也可能使用 hosts。')}</p>
-        {preview.system_dns_adaptations && preview.system_dns_adaptations.length > 0 && <details><summary>{t('Mac 系统 DNS 自动适配')}</summary><pre>{preview.system_dns_adaptations.map(formatSystemDNSAdaptation).join('\n')}</pre></details>}
+        {!isNASBrowser() && preview.system_dns_adaptations && preview.system_dns_adaptations.length > 0 && <details><summary>{t('Mac 系统 DNS 自动适配')}</summary><pre>{preview.system_dns_adaptations.map(formatSystemDNSAdaptation).join('\n')}</pre></details>}
         {preview.dns_references.length > 0 && <details><summary>{t('DNS 服务引用')}</summary><pre>{preview.dns_references.map(item => `${item.field}: ${item.target} → ${item.effective} (${item.source})`).join('\n')}</pre></details>}
       </div>}
       {!draft && <button type="button" disabled={busy} onClick={() => void work(async () => { const value = await api.customDNS(); await onSaved(value) })}>{t('重新载入草稿')}</button>}

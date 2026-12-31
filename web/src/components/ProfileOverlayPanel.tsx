@@ -1,3 +1,4 @@
+import { isNASBrowser } from '../lanAccess'
 import { Select } from './Select'
 import { ValidationSummary } from './ValidationSummary'
 import { useEffect, useState } from 'react'
@@ -238,7 +239,7 @@ function ProfileOverlayPreviewDialog({ preview, tab, onTabChange, onClose }: { p
 
 
 function SystemDNSAdaptationPreview({ adaptations }: { adaptations?: SystemDNSAdaptation[] }) {
-  if (!adaptations?.length) return null
+  if (isNASBrowser() || !adaptations?.length) return null
   return <div className="dns-reference-preview"><details>
     <summary>{t('Mac 系统 DNS 自动适配')}</summary>
     <p>{t('开启 Mac 系统 DNS 时，OpenSurge 会自动适配订阅中常见的 system / dhcp://system 解析器，避免形成递归循环。')}</p>

@@ -52,7 +52,7 @@ func Run(cfg config.Config) Report {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			if cfg.Transparent.TUNEnabled() && cfg.Transparent.TUNAutoRoute {
 				err := macosnetwork.VerifyMacTUNRoutes(ctx, cfg.Transparent.TUNDevice, state.MacTUNIPv6)
-				check := Check{Name: "Mac TUN routes", OK: err == nil}
+				check := Check{Name: "Gateway TUN routes", OK: err == nil}
 				if err != nil {
 					check.Message = err.Error()
 				}

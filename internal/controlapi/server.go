@@ -1066,7 +1066,7 @@ func (s *Server) handleGatewayPlan(w http.ResponseWriter, r *http.Request) {
 			plan.Blockers = append(plan.Blockers, "same-LAN DHCP takeover requires one shared interface")
 		}
 		if snapshot.IPv4 != cfg.Gateway.LANIP {
-			plan.Blockers = append(plan.Blockers, fmt.Sprintf("Mac IPv4 %s differs from configured gateway.lan_ip %s", snapshot.IPv4, cfg.Gateway.LANIP))
+			plan.Blockers = append(plan.Blockers, fmt.Sprintf("Interface IPv4 %s differs from configured gateway.lan_ip %s", snapshot.IPv4, cfg.Gateway.LANIP))
 		}
 		if snapshot.CompetingIPv6Default() {
 			plan.Warnings = append(plan.Warnings, "IPv6 default route is active; per-device IPv4 policy can be bypassed")
@@ -1640,7 +1640,7 @@ func (s *Server) handleNetworkDefaults(w http.ResponseWriter, r *http.Request) {
 		result.LANPrefixLen = prefixLen
 	}
 	if mode == config.GatewayModeSameLAN && snapshot.IPv4Mode == macosnetwork.IPv4ModeDHCP {
-		result.Warnings = append(result.Warnings, "当前 Mac IPv4 由主路由 DHCP 分配；旁路由长期使用时建议在主路由中保留该地址")
+		result.Warnings = append(result.Warnings, "当前网关 IPv4 由主路由 DHCP 分配；旁路由长期使用时建议在主路由中保留该地址")
 	}
 	if mode == config.GatewayModeSameWiFiDHCP {
 		result.BypassGateway = snapshot.Router
@@ -2327,7 +2327,7 @@ func (s *Server) handlePolicySelection(w http.ResponseWriter, r *http.Request) {
 	}
 	group := r.PathValue("group")
 	if mihomo.IsLocalRoutingGroup(group) {
-		writeError(w, http.StatusUnprocessableEntity, "reserved_policy_group", "use the local Mac routing endpoint to change this internal policy group")
+		writeError(w, http.StatusUnprocessableEntity, "reserved_policy_group", "use the gateway-local routing endpoint to change this internal policy group")
 		return
 	}
 	groups, err := mihomo.FetchProxyGroups(r.Context(), cfg)
@@ -2505,7 +2505,7 @@ func (s *Server) handleProviderRefresh(w http.ResponseWriter, r *http.Request) {
 	}
 	name := r.PathValue("name")
 	if mihomo.IsLocalRoutingGroup(name) {
-		writeError(w, http.StatusUnprocessableEntity, "reserved_provider", "OpenSurge local Mac routing groups are internal and cannot be refreshed")
+		writeError(w, http.StatusUnprocessableEntity, "reserved_provider", "OpenSurge gateway-local routing groups are internal and cannot be refreshed")
 		return
 	}
 	provider, err := mihomo.UpdateProxyProvider(r.Context(), cfg, name)

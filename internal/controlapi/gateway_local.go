@@ -49,7 +49,7 @@ func (s *Server) fetchGatewayLocalIdentity(ctx context.Context, cfg config.Confi
 		// auto detection. Desired settings and old process evidence can be stale.
 		tun, err := s.fetchTUNRuntime(ctx, cfg)
 		if err != nil {
-			return identity, fmt.Errorf("read Mac system TUN identity: %w", err)
+			return identity, fmt.Errorf("read system TUN identity: %w", err)
 		}
 		identity = newGatewayLocalIdentity(cfg.Gateway.LANIP, tun)
 		if tun.Enabled && len(identity.tunSources) == 0 {

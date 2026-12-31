@@ -1,3 +1,8 @@
+import { fnosMessages } from './i18n.fnos'
+
+let fnos = false
+export function setFnosLanguageContext(enabled: boolean) { fnos = enabled }
+
 export type RequestedLanguage = 'system' | 'zh-Hans' | 'en'
 export type ResolvedLanguage = 'zh-Hans' | 'en'
 
@@ -397,7 +402,8 @@ export function localeIdentifier(): string {
 }
 
 export function t(source: string, values: Record<string, string | number> = {}): string {
-  const template = activeLanguage === 'en' ? english[source] ?? source : source
+  const variant = fnos ? fnosMessages.get(source) : undefined
+  const template = activeLanguage === 'en' ? variant?.[1] ?? english[source] ?? source : variant?.[0] ?? source
   return template.replace(/\{\{([A-Za-z0-9_]+)\}\}/g, (_, key: string) => String(values[key] ?? `{{${key}}}`))
 }
 

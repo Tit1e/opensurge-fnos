@@ -362,11 +362,11 @@ func composeCustomDNSPreview(cfg config.Config, input PolicyWorkspaceInput, temp
 			preview.Blockers = append(preview.Blockers, err.Error())
 		}
 	}
-	if doc.Enabled && !cfg.LocalSystemDNS.SnapshotCaptured && len(cfg.LocalSystemDNS.Resolvers) == 0 {
+	if doc.Enabled && cfg.ManageSystemDNS() && !cfg.LocalSystemDNS.SnapshotCaptured && len(cfg.LocalSystemDNS.Resolvers) == 0 {
 		preview.Warnings = append(preview.Warnings, "system resolver snapshot is not yet available; startup may supplement private-domain policies from the captured system DNS")
 	}
 	if doc.Enabled {
-		preview.Warnings = append(preview.Warnings, "configuration preview only; actual Mac TUN and downstream DNS queries have not been tested")
+		preview.Warnings = append(preview.Warnings, "configuration preview only; actual gateway TUN and downstream DNS queries have not been tested")
 	}
 	return preview
 }

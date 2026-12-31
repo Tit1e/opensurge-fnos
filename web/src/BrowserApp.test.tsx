@@ -85,5 +85,6 @@ it('keeps the NAS sign-in hint after a session expires', async () => {
   await screen.findByText('Authenticated control page')
   act(() => { window.dispatchEvent(new Event(authenticationRequiredEvent)) })
   expect(await screen.findByText(/state\/store\/initial-/)).toBeTruthy()
+  expect(screen.getByRole('heading').textContent).toBe('OpenSurge for fnOS')
   expect(screen.queryByText(/请在 Mac/)).toBeNull()
 })

@@ -1,6 +1,7 @@
 package webui
 
 import (
+	"bytes"
 	"embed"
 	"io/fs"
 	"net/http"
@@ -20,18 +21,21 @@ func FS() fs.FS {
 	return root
 }
 
-func Handler() http.Handler {
+func Handler(fnos bool) http.Handler {
 	root := FS()
 	files := http.FileServer(http.FS(root))
+	index, err := fs.ReadFile(root, "index.html")
+	if fnos {
+		index = bytes.Replace(index, []byte("<title>OpenSurge for Mac</title>"), []byte("<title>OpenSurge for fnOS</title>"), 1)
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requested := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
-		if requested != "." && requested != "" {
+		if requested != "." && requested != "" && requested != "index.html" {
 			if _, err := fs.Stat(root, requested); err == nil {
 				files.ServeHTTP(w, r)
 				return
 			}
 		}
-		index, err := fs.ReadFile(root, "index.html")
 		if err != nil {
 			http.Error(w, "Web UI is unavailable", http.StatusServiceUnavailable)
 			return
