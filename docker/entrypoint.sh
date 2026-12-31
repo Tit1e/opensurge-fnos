@@ -5,6 +5,7 @@ CONFIG="${OPENSURGE_CONFIG:-/etc/opensurge/config.yaml}"
 ADDR="${OPENSURGE_ADDR:-0.0.0.0:61767}"
 # 上游默认的 store 目录是 ~/Library/Application Support/OpenSurge，Linux 上必须显式给。
 STORE="${OPENSURGE_STORE:-/var/lib/opensurge/store}"
+export OPENSURGE_AD_DIR="$STORE"
 
 if [ ! -f "$CONFIG" ]; then
 	echo "缺少配置文件 $CONFIG" >&2

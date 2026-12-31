@@ -5,10 +5,12 @@ and libraries listed below retain their upstream licenses. The macOS installer
 places this notice and the referenced license texts under
 `/Library/Application Support/OpenSurge/share/licenses/`.
 
+The fnOS build adds a local ad policy and bounded block history at the global-adblock rule. Optional domain feeds are fetched directly by the NAS. See [feed sources and upstream licenses](docs/fnos-port/ADBLOCK.md).
+
 ## mihomo
 
 - Upstream base version: `1.19.35`
-- Distributed OpenSurge build version: `1.19.35-opensurge.5`
+- Distributed OpenSurge build version: `1.19.35-opensurge.6`
 - License: `GPL-3.0-only`
 - Distributed form: architecture-specific binaries compiled from the pinned
   upstream source with the patches stored under `patches/mihomo`. The

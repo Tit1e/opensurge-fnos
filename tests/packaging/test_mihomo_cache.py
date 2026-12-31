@@ -48,7 +48,8 @@ else:
     with open(os.environ['CALLS'], 'a') as log:
         log.write(('dependency-test' if dependency_test else args[0]) + '\n')
     assert pathlib.Path('source.txt').read_text() == 'providers\n'
-    assert pathlib.Path('fixture.txt').read_text() == 'preview\n'
+    assert pathlib.Path('fixture.txt').read_text() == 'ads\n'
+    assert pathlib.Path('tunnel/adblock.go').exists()
     assert pathlib.Path('tunnel/preview.go').exists()
     if dependency_test:
         assert args[args.index('-run') + 1] == '^TestOpenSurgePacketValidation'
@@ -86,7 +87,9 @@ class MihomoCache(unittest.TestCase):
         self.provider_patch.write_text('--- a/source.txt\n+++ b/source.txt\n@@ -1 +1 @@\n-after\n+providers\n')
         (patchdir / '0004-ai-probe.patch').write_text('--- a/fixture.txt\n+++ b/fixture.txt\n@@ -1 +1 @@\n-before\n+probe\n')
         (patchdir / '0005-route-preview.patch').write_text('--- a/fixture.txt\n+++ b/fixture.txt\n@@ -1 +1 @@\n-probe\n+preview\n')
+        (patchdir / '0006-adblock.patch').write_text('--- a/fixture.txt\n+++ b/fixture.txt\n@@ -1 +1 @@\n-preview\n+ads\n')
         (patchdir / 'overlay/tunnel').mkdir()
+        (patchdir / 'overlay/tunnel/adblock.go').write_text('// fixture\n')
         (patchdir / 'overlay/tunnel/preview.go').write_text('// fixture\n')
         (patchdir / 'overlay/ai_probe.go').write_text('// fixture\n')
         self.dependency_patch = patchdir / '0002-sing-tun-validate-packet-input.patch'

@@ -31,6 +31,7 @@ type Area =
   | 'diagnostics'
   | 'notifications'
   | 'backups'
+  | 'adblock'
   | 'connectivity'
   | 'devices'
 type Props = {
@@ -372,7 +373,7 @@ export function NASDashboard({ overview, go, refresh, onOpenConnections }: Props
           {!feeds.length && <p>{t('暂无订阅数据')}</p>}
           <div className="nd-row">
             <div>
-              <b>{t('广告过滤')}</b>
+              <button onClick={() => go('adblock')}>{t('广告过滤')} →</button>
               <small>{ad ? `${ad.rule_count} ${t('条规则')}` : '—'}</small>
             </div>
             <div>

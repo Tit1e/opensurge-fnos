@@ -19,6 +19,7 @@ import { DashboardPage } from './pages/DashboardPage'
 import { ConnectionsPage } from './pages/ConnectionsPage'
 import { initialConnectionsView, type ConnectionsViewState } from './connections'
 import { CheckupPage } from './pages/CheckupPage'
+import { AdblockPage } from './pages/AdblockPage'
 import { UpdatesPage } from './pages/UpdatesPage'
 import { BackupsPage } from './pages/BackupsPage'
 import { NotificationsPage } from './pages/NotificationsPage'
@@ -38,7 +39,7 @@ import { releaseCodename } from './release'
 import { AppShell } from './components/AppShell'
 import './mobile.css'
 
-type Page = 'dashboard' | 'network' | 'sources' | 'devices' | 'policies' | 'connections' | 'connectivity' | 'ai-health' | 'notifications' | 'checkup' | 'backups' | 'updates' | 'diagnostics'
+type Page = 'dashboard' | 'network' | 'sources' | 'devices' | 'policies' | 'connections' | 'connectivity' | 'ai-health' | 'notifications' | 'checkup' | 'backups' | 'updates' | 'adblock' | 'diagnostics'
 
 // 编译期剔除桌面控件，通用构建仍按会话判断。
 const fnosBuild = import.meta.env.MODE === 'fnos'
@@ -51,6 +52,7 @@ const nav = [
   { id: 'connections', label: '连接', icon: '⇅' },
   { id: 'policies', label: '策略', icon: '⇄' },
   { id: 'connectivity', label: '连通性', icon: '◌' },
+  { id: 'adblock', label: '广告过滤', icon: '⊘' },
   { id: 'checkup', label: '网络体检', icon: '◎' },
   { id: 'ai-health', label: 'AI 健康', icon: '◇' },
   { id: 'notifications', label: '消息通知', icon: '◉' },
@@ -59,7 +61,7 @@ const nav = [
   { id: 'diagnostics', label: '诊断', icon: '⌘' },
 ] as const satisfies ReadonlyArray<{ id: Page; label: string; icon: string }>
 
-function visibleNav() { return isNASBrowser() ? nav : nav.filter(item => item.id !== 'ai-health' && item.id !== 'notifications' && item.id !== 'checkup' && item.id !== 'backups' && item.id !== 'updates') }
+function visibleNav() { return isNASBrowser() ? nav : nav.filter(item => item.id !== 'ai-health' && item.id !== 'notifications' && item.id !== 'checkup' && item.id !== 'backups' && item.id !== 'updates' && item.id !== 'adblock') }
 
 function currentPage(): Page {
   const candidate = window.location.pathname.split('/').filter(Boolean)[0] as Page | undefined
@@ -345,6 +347,7 @@ export function App() {
             {page === 'checkup' && <CheckupPage />}
             {page === 'backups' && <BackupsPage />}
             {page === 'updates' && <UpdatesPage />}
+            {page === 'adblock' && <AdblockPage />}
             {page === 'notifications' && <NotificationsPage />}
             {page === 'ai-health' && <AIHealthPage running={overview?.status.gateway === 'running' && overview.status.mihomo.startsWith('running')} />}
             {page === 'connectivity' && <ConnectivityPage overview={overview} onChanged={refresh} onOpenTunStack={() => go('network', 'tunStack')} />}

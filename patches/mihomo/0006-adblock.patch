@@ -1,0 +1,5 @@
+--- a/tunnel/tunnel.go
++++ b/tunnel/tunnel.go
+@@ -671 +671 @@
+-			if matched, ada := rule.Match(metadata, helper); matched {
++			if matched, ada := matchWithAds(rule, metadata, helper, false); matched {

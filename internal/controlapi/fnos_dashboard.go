@@ -169,6 +169,10 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 	if state, exists, err := runtime.LoadState(runtime.NewPaths(cfg).StateFile); err == nil && exists && !state.StartedAt.IsZero() {
 		result["started"] = state.StartedAt.Unix()
 	}
-	result["ad"] = mihomo.ReadAdStats(r.Context(), cfg)
+	ad := mihomo.ReadAdStats(r.Context(), cfg)
+	if a, _, err := s.loadAds(); err == nil && ad != nil {
+		ad.Disabled = ad.Disabled || !a.Enabled || a.Pause > time.Now().Unix()
+	}
+	result["ad"] = ad
 	writeJSON(w, 200, result)
 }

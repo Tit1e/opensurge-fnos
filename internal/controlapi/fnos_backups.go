@@ -19,7 +19,10 @@ import (
 )
 
 // 配置历史与系统升级归档分开。API 只接受内容摘要，不接受路径或外部归档。
-type configCopy struct{ Config, Overlay, Devices, DNS, Profile []byte }
+type configCopy struct {
+	Config, Overlay, Devices, DNS, Profile []byte
+	Ads                                    []byte `json:",omitempty"`
+}
 type copyInfo struct {
 	ID    string `json:"id"`
 	At    int64  `json:"at"`
@@ -29,9 +32,11 @@ type copyInfo struct {
 
 func (s *Server) historyDir() string { return filepath.Join(s.store.Dir(), "config-history") }
 func (s *Server) copyPaths() []string {
-	return []string{s.configPath, filepath.Join(s.store.Dir(), "global-profile-overlay.yaml"), filepath.Join(filepath.Dir(s.configPath), "data", "device-policy.json"), filepath.Join(s.store.Dir(), "custom-dns.json")}
+	return []string{s.configPath, filepath.Join(s.store.Dir(), "global-profile-overlay.yaml"), filepath.Join(filepath.Dir(s.configPath), "data", "device-policy.json"), filepath.Join(s.store.Dir(), "custom-dns.json"), s.adPath("ad-settings.json")}
 }
-func (c *configCopy) parts() []*[]byte { return []*[]byte{&c.Config, &c.Overlay, &c.Devices, &c.DNS} }
+func (c *configCopy) parts() []*[]byte {
+	return []*[]byte{&c.Config, &c.Overlay, &c.Devices, &c.DNS, &c.Ads}
+}
 func (s *Server) captureCopy() (configCopy, error) {
 	var c configCopy
 	for i, path := range s.copyPaths() {
@@ -139,7 +144,7 @@ func (s *Server) configHistory(next http.Handler) http.Handler {
 		}
 		path := strings.TrimPrefix(r.URL.Path, "/api/v1/")
 		switch path {
-		case "config", "profile-overlay", "custom-dns", "device-policy", "device-policy/rebind", "tailscale", "sources":
+		case "adblock", "config", "profile-overlay", "custom-dns", "device-policy", "device-policy/rebind", "tailscale", "sources":
 		default:
 			if !strings.HasPrefix(path, "sources/") || !(strings.HasSuffix(path, "/apply") || strings.HasSuffix(path, "/refresh")) {
 				next.ServeHTTP(w, r)
@@ -203,6 +208,12 @@ func (s *Server) restoreCopy(ctx context.Context, target, old configCopy, deps p
 			}
 		}
 	}
+	if len(target.Ads) > 0 {
+		var a adSettings
+		if json.Unmarshal(target.Ads, &a) != nil || !a.valid(prev) {
+			return errors.New("invalid ad settings")
+		}
+	}
 	committed := false
 	apply := func() error {
 		if e := s.writeCopy(target); e != nil {
@@ -244,6 +255,10 @@ func (s *Server) restoreCopy(ctx context.Context, target, old configCopy, deps p
 			}
 		}
 		return errors.Join(err, rollback)
+	}
+	select {
+	case s.ads.wake <- struct{}{}:
+	default:
 	}
 	return nil
 }

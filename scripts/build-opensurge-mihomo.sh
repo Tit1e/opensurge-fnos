@@ -8,7 +8,7 @@ SOURCE_SHA256=d30a404516000f336457e2e06af3b810b9296795e8ec5ff108da38fbb18b5715
 SOURCE_URL=https://github.com/MetaCubeX/mihomo/archive/af0c8cd6fe314e01cad8bb6bfbe3df717262a1a0.tar.gz
 OUTPUT="${OPENSURGE_MIHOMO_OUTPUT:-$ROOT/bin/mihomo}"
 TARGET_ARCH="${OPENSURGE_MIHOMO_ARCH:-$(uname -m)}"
-VERSION="${OPENSURGE_MIHOMO_VERSION:-1.19.35-opensurge.5}"
+VERSION="${OPENSURGE_MIHOMO_VERSION:-1.19.35-opensurge.6}"
 SING_TUN_MODULE=github.com/metacubex/sing-tun
 SING_TUN_VERSION=v0.4.30
 GO_BIN="${GO_BIN:-$(command -v go || true)}"
@@ -66,7 +66,8 @@ patch -d "$work_dir" -p1 <"$ROOT/patches/mihomo/0001-opensurge-packet-listener.p
 patch -d "$work_dir" -p1 <"$ROOT/patches/mihomo/0003-group-member-providers.patch"
 patch -d "$work_dir" -p1 <"$ROOT/patches/mihomo/0004-ai-probe.patch"
 patch -d "$work_dir" -p1 <"$ROOT/patches/mihomo/0005-route-preview.patch"
-cp "$ROOT/patches/mihomo/overlay/tunnel/preview.go" "$work_dir/tunnel/"
+patch -d "$work_dir" -p1 <"$ROOT/patches/mihomo/0006-adblock.patch"
+cp "$ROOT/patches/mihomo/overlay/tunnel/"*.go "$work_dir/tunnel/"
 cp "$ROOT/patches/mihomo/overlay/ai_probe.go" "$work_dir/hub/route/"
 cp -R "$ROOT/patches/mihomo/overlay/listener" "$work_dir/"
 cp "$ROOT/patches/mihomo/overlay/config/opensurge_ipv6_test.go" "$work_dir/config/"
@@ -92,7 +93,7 @@ build_output="$work_dir/mihomo-opensurge"
 
 # Run against the replacement in the same module graph and build tags as mihomo.
 "$GO_BIN" test -tags with_gvisor "$SING_TUN_MODULE" -run '^TestOpenSurgePacketValidation' -count=1
-"$GO_BIN" test -tags with_gvisor ./config -run '^TestOpenSurgeIPv6WithoutNativeUplink$' -count=1
+"$GO_BIN" test -tags with_gvisor ./config ./tunnel -run '^TestOpenSurge(IPv6WithoutNativeUplink|AdBlock.*)$' -count=1
 GOOS="${OPENSURGE_MIHOMO_OS:-darwin}" GOARCH="$GO_ARCH" CGO_ENABLED=0 \
   "$GO_BIN" build -tags with_gvisor -trimpath \
   -ldflags "-X github.com/metacubex/mihomo/constant.Version=$VERSION -w -s -buildid=" \

@@ -18,7 +18,7 @@ export function BackupsPage(){
     }catch(e){setMessage(e instanceof Error?e.message:String(e))}finally{setBusy(false)}
   }
   useEffect(()=>{void run('list')},[])
-  return <><PageHeader eyebrow="OpenSurge" title="配置备份" description="保存主配置、已应用的导入文件、设备策略、全局附加配置和 DNS 草稿。不包含登录凭据、实时连接或 Docker 镜像。" action={<button className="primary" disabled={busy} onClick={()=>void run('save')}>{t('立即备份')}</button>}/>
+  return <><PageHeader eyebrow="OpenSurge" title="配置备份" description="保存主配置、已应用的导入文件、设备策略、广告过滤设置、全局附加配置和 DNS 草稿。不包含登录凭据、实时连接或 Docker 镜像。" action={<button className="primary" disabled={busy} onClick={()=>void run('save')}>{t('立即备份')}</button>}/>
     {message&&<p role="status">{message}</p>}
     {state&&<section className="section ai-group"><header><h2>{t('配置历史')}</h2><label>{t('保留份数')} <select disabled={busy} value={state.keep} onChange={e=>void run('keep',e.target.value)}>{[5,10,20,50,100].map(n=><option key={n}>{n}</option>)}</select></label></header>
       <p>{t('内容相同的快照合并，下一次备份时按份数轮换。独立的升级归档不受影响。')}</p>

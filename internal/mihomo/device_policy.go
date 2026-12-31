@@ -2,6 +2,8 @@ package mihomo
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -51,6 +53,15 @@ func renderPolicySections(cfg config.Config, imported *importedProfile) (string,
 	}
 	if err := validateManagedPolicySections(cfg, sections); err != nil {
 		return "", err
+	}
+	if os.Getenv("OPENSURGE_AD_DIR") != "" {
+		for _, v := range sections.providers {
+			if v.Name == adBase.Name {
+				return "", fmt.Errorf("global-adblock is reserved for fnOS")
+			}
+		}
+		sections.providers = append(append([]device.RuleProvider(nil), sections.providers...), adBase)
+		sections.preRules = append(append([]string(nil), sections.preRules...), adRule)
 	}
 	return composeManagedPolicySections(cfg, sections, localRouting)
 }
@@ -169,6 +180,11 @@ func composeImportedPolicySections(cfg config.Config, imported *importedProfile,
 	preRules = append(preRules, renderTailscaleRules(cfg, policy)...)
 	preRules = append(preRules, localRouting.Rules...)
 	preRules = append(preRules, orderedDevicePreRules(policy)...)
+	if os.Getenv("OPENSURGE_AD_DIR") != "" {
+		if err := ensureAdRule(imported, filepath.Dir(cfg.Mihomo.Profile), &preRules); err != nil {
+			return "", err
+		}
+	}
 	if err := composeImportedRules(imported.sections["rules"], preRules, policy.defaults); err != nil {
 		return "", err
 	}

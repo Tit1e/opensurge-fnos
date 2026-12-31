@@ -55,7 +55,11 @@ func (s *Server) networkChecks(ctx context.Context) []checkItem {
 	data, _ := os.ReadFile(cfg.Mihomo.Config)
 	snap, err := mihomo.FetchProviders(ctx, cfg)
 	if err == nil {
-		rows = append(rows, ruleCheck(data, snap, now))
+		ad := ruleCheck(data, snap, now)
+		if a, _, e := s.loadAds(); e == nil && (!a.Enabled || a.Pause > now) {
+			ad.State = "disabled"
+		}
+		rows = append(rows, ad)
 		fresh := providerFreshness(data, snap, time.Now())
 		for _, key := range []string{"stash", "qsm"} {
 			x := checkItem{ID: "provider." + key, State: "unknown", At: now}

@@ -93,6 +93,7 @@ type Server struct {
 	measureProxyDelay     func(context.Context, config.Config, mihomo.ProxyHealth, string, time.Duration) mihomo.ProxyDelayResult
 	aiHealth              *aiMonitor
 	bark                  *barkNotifier
+	ads                   adMonitor
 	updates               updateMonitor
 	checkup               checkMonitor
 	probeConnectivity     func(context.Context, config.Config, ConnectivityTarget) ConnectivityResult
@@ -262,6 +263,7 @@ func New(options Options) (*Server, error) {
 		options.RevealInFinder = revealPathInFinder
 	}
 	server := &Server{
+		ads:                   adMonitor{wake: make(chan struct{}, 1)},
 		checkListeners:        mihomo.CheckGatewayListeners,
 		configPath:            configPath,
 		addr:                  options.Addr,
@@ -426,6 +428,9 @@ func (s *Server) routes(auth func(http.Handler) http.Handler, local bool) http.H
 		mux.Handle("PUT /api/v1/ai-health/policy", auth(http.HandlerFunc(s.handleAIPolicy)))
 		mux.Handle("GET /api/v1/dashboard", auth(http.HandlerFunc(s.handleDashboard)))
 		mux.Handle("POST /api/v1/route-lookup", auth(http.HandlerFunc(s.handleRouteLookup)))
+		mux.Handle("GET /api/v1/adblock", auth(http.HandlerFunc(s.handleAds)))
+		mux.Handle("PUT /api/v1/adblock", auth(http.HandlerFunc(s.handleAds)))
+		mux.Handle("POST /api/v1/adblock/refresh", auth(http.HandlerFunc(s.handleAds)))
 		mux.Handle("GET /api/v1/updates", auth(http.HandlerFunc(s.handleUpdates)))
 		mux.Handle("POST /api/v1/updates/check", auth(http.HandlerFunc(s.handleUpdates)))
 		mux.Handle("GET /api/v1/updates/download", auth(http.HandlerFunc(s.handleUpdateDownload)))
@@ -599,6 +604,7 @@ func (s *Server) Serve(ctx context.Context) error {
 		go s.monitorSubscriptions(ctx)
 		go s.monitorDelivery(ctx)
 		go s.monitorUpdates(ctx)
+		go s.monitorAds(ctx)
 	}
 	go s.monitorMihomoRecovery(ctx)
 	go func() {
@@ -838,7 +844,7 @@ func allowedWebPath(value string) string {
 	switch value {
 	case "network", "recovery":
 		return "network"
-	case "sources", "devices", "policies", "connectivity", "ai-health", "notifications", "backups", "updates", "checkup", "diagnostics", "connections":
+	case "sources", "devices", "policies", "connectivity", "ai-health", "notifications", "backups", "adblock", "updates", "checkup", "diagnostics", "connections":
 		return value
 	default:
 		return "dashboard"

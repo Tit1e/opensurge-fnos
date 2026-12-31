@@ -24,7 +24,7 @@ func PreviewDomain(host string) map[string]any {
 		if rule.RuleType() == C.SubRules {
 			return nil
 		}
-		matched, name := rule.Match(meta, C.RuleMatchHelper{})
+		matched, name := matchWithAds(rule, meta, C.RuleMatchHelper{}, true)
 		if !matched {
 			continue
 		}

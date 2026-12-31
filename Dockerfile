@@ -45,6 +45,7 @@ COPY --from=build /out/opensurge-control /out/omg /out/mihomo /usr/local/bin/
 COPY docker/entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY examples/config.fnos.example.yaml /usr/share/opensurge/config.fnos.example.yaml
 
+ENV OPENSURGE_AD_DIR=/var/lib/opensurge/store
 EXPOSE 61767
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

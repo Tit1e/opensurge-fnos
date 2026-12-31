@@ -226,7 +226,7 @@ const english: Record<string, string> = {
   '测试备用': 'Test backup',
   '恢复前会自动保存当前配置。运行中的网关可能短暂断开；修改网络拓扑需先停止网关。继续吗？': 'Back up and restore this configuration? The gateway may briefly disconnect. Stop it first for topology changes.',
   '已恢复配置': 'Configuration restored',
-  '保存主配置、已应用的导入文件、设备策略、全局附加配置和 DNS 草稿。不包含登录凭据、实时连接或 Docker 镜像。': 'Includes main configuration, applied import, device policy, overlay and DNS draft. Excludes login credentials, live connections and Docker images.',
+  '保存主配置、已应用的导入文件、设备策略、广告过滤设置、全局附加配置和 DNS 草稿。不包含登录凭据、实时连接或 Docker 镜像。': 'Includes main configuration, applied import, device policy, ad filtering settings, overlay and DNS draft. Excludes login credentials, live connections and Docker images.',
   '立即备份': 'Back up now',
   '配置历史': 'Configuration history',
   '保留份数': 'Copies to keep',
