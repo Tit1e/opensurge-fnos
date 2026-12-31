@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"open-mihomo-gateway/internal/config"
 	"open-mihomo-gateway/internal/mihomo"
@@ -74,5 +75,27 @@ func TestNASStats(t *testing.T) {
 	os.WriteFile(p, []byte("usage_usec 123\nuser_usec 100\n"), 0600)
 	if n := cgroupCounter(p, "usage_usec"); n == nil || *n != 123 {
 		t.Fatal(n)
+	}
+}
+
+func TestDashboardDailyBlocks(t *testing.T) {
+	dir := t.TempDir()
+	s := Server{store: NewStore(dir), configPath: filepath.Join(dir, "config.yaml")}
+	cfg := config.Default()
+	cfg.Mihomo.APIAddr = "http://127.0.0.1:0"
+	if err := os.WriteFile(s.configPath, []byte(config.Render(cfg)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	days := map[string]int{now.Format("2006-01-02"): 17, now.AddDate(0, 0, -1).Format("2006-01-02"): 31}
+	data, _ := json.Marshal(map[string]any{"days": days, "recent": []string{"private"}})
+	if err := os.WriteFile(s.adPath("ad-history.json"), data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	s.handleDashboard(w, httptest.NewRequest("GET", "/", nil))
+	var out map[string]any
+	if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil || out["blocked_today"] != float64(17) || strings.Contains(w.Body.String(), "private") {
+		t.Fatal(w.Body.String())
 	}
 }

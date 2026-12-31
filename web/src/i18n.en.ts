@@ -1,4 +1,12 @@
 export const englishMessages: Record<string, string> = {
+  '设置': 'Settings',
+  '快捷导航': 'Quick navigation',
+  '防护': 'Protection',
+  '展开侧栏': 'Expand sidebar',
+  '收起侧栏': 'Collapse sidebar',
+  '松开刷新': 'Release to refresh',
+  '下拉刷新': 'Pull to refresh',
+  '选择节点': 'Choose node',
   '此域名已永久放行。': 'This domain is already allowed permanently.',
   '自定义规则源': 'Custom feed',
   '黑名单': 'Blocklist',

@@ -62,4 +62,8 @@ it('shows only measured traffic and allows keyboard inspection', () => {
   fireEvent.keyDown(plot, { key: 'ArrowLeft' })
   expect(plot.querySelector('output')?.textContent).toContain('1 kB/s')
   expect(plot.querySelector('path')?.getAttribute('d')).toMatch(/^M9[0-9]/)
+  const upload = screen.getByRole('button', { name: /上传/ })
+  fireEvent.click(upload)
+  expect(upload.getAttribute('aria-pressed')).toBe('true')
+  expect(plot.querySelector('path')?.getAttribute('d')).toMatch(/^M9[0-9].*,100/)
 })

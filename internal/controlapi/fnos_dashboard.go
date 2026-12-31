@@ -174,5 +174,12 @@ func (s *Server) handleDashboard(w http.ResponseWriter, r *http.Request) {
 		ad.Disabled = ad.Disabled || !a.Enabled || a.Pause > time.Now().Unix()
 	}
 	result["ad"] = ad
+	// 规则计数随内核重启归零，今日拦截与广告中心共用 NAS 本地日期。
+	var history struct {
+		Days map[string]int `json:"days"`
+	}
+	if readJSON(s.adPath("ad-history.json"), &history) == nil && history.Days != nil {
+		result["blocked_today"] = history.Days[time.Now().Format("2006-01-02")]
+	}
 	writeJSON(w, 200, result)
 }

@@ -12,8 +12,8 @@
 | 产品 | OpenSurge for fnOS |
 | 形态 | 旁路由透明代理网关（Docker host 网络） |
 | 安装方式 | 飞牛应用中心 → 本地安装（`.fpk`） |
-| 当前版本 | **0.4.8**（fpk 与 Docker 镜像 `v0.4.8` 一致） |
-| 镜像 | `ghcr.io/tit1e/opensurge-fnos:v0.4.8`（`linux/amd64` + `linux/arm64`） |
+| 当前版本 | **0.5.0**（fpk 与 Docker 镜像 `v0.5.0` 一致） |
+| 镜像 | `ghcr.io/tit1e/opensurge-fnos:v0.5.0`（`linux/amd64` + `linux/arm64`） |
 | Web GUI 默认端口 | **61767** |
 | 推荐入口 | `http://<NAS-IP>:61767/enter` |
 
@@ -40,8 +40,8 @@
 
 | 架构 | 选用安装包 |
 | --- | --- |
-| Intel / AMD（多数 N100、N305 等） | `opensurge_0.4.8_x86.fpk` |
-| ARM64（瑞芯微、部分 ARM 飞牛机型等） | `opensurge_0.4.8_arm.fpk` |
+| Intel / AMD（多数 N100、N305 等） | `opensurge_0.5.0_x86.fpk` |
+| ARM64（瑞芯微、部分 ARM 飞牛机型等） | `opensurge_0.5.0_arm.fpk` |
 
 两个 fpk 内容相同，仅 `manifest` 的 `platform` 字段不同；镜像是多架构的，运行时按 NAS 架构拉对应层。
 
@@ -66,7 +66,7 @@ cd packaging/fnos
 ./build-fpk.sh all       # 生成 x86 + arm 两个 fpk
 ```
 
-产物位于 `packaging/fnos/opensurge_0.4.8_{x86,arm}.fpk`。
+产物位于 `packaging/fnos/opensurge_0.5.0_{x86,arm}.fpk`。
 
 ---
 
@@ -79,7 +79,7 @@ cd packaging/fnos
 安装后容器会按 compose 拉取：
 
 ```text
-ghcr.io/tit1e/opensurge-fnos:v0.4.8
+ghcr.io/tit1e/opensurge-fnos:v0.5.0
 ```
 
 仅在镜像已经发布且 NAS 有拉取权限时可用。
@@ -90,23 +90,23 @@ ghcr.io/tit1e/opensurge-fnos:v0.4.8
 
 ```bash
 # 按 NAS 架构二选一
-docker pull --platform linux/amd64 ghcr.io/tit1e/opensurge-fnos:v0.4.8
-# docker pull --platform linux/arm64 ghcr.io/tit1e/opensurge-fnos:v0.4.8
+docker pull --platform linux/amd64 ghcr.io/tit1e/opensurge-fnos:v0.5.0
+# docker pull --platform linux/arm64 ghcr.io/tit1e/opensurge-fnos:v0.5.0
 
-docker save ghcr.io/tit1e/opensurge-fnos:v0.4.8 -o opensurge-v0.4.8.tar
+docker save ghcr.io/tit1e/opensurge-fnos:v0.5.0 -o opensurge-v0.5.0.tar
 ```
 
 传到 NAS 后：
 
 ```bash
-docker load -i opensurge-v0.4.8.tar
+docker load -i opensurge-v0.5.0.tar
 ```
 
 ### 4.2 本地安装 fpk
 
 1. 打开 **飞牛应用中心**
 2. 左下角 **本地安装** / **手动安装**
-3. 选择已下载的 `opensurge_0.4.8_x86.fpk` 或 `_arm.fpk`
+3. 选择已下载的 `opensurge_0.5.0_x86.fpk` 或 `_arm.fpk`
 4. 按安装向导填写：
 
 | 字段 | 说明 | 建议 |
@@ -291,11 +291,11 @@ OPENSURGE_BASE_URL=https://opensurge.example.com
 从 v0.3.11 起，升级或保留数据重装以 `config.yaml` 的 `gateway.interface` 和 `gateway.lan_ip` 为准，同步 `.network` 与 `installer-variables`。即使网卡暂时离线也不改选其他接口。若容器写入的主配置为 root 私有，普通包账号只读取一致的已保存网络副本，按原 IPv4 唯一匹配实际接口，不放宽主配置权限。副本冲突或可读主配置无法解析时停止并提示检查；如 NAS 真正换了网卡，请在配置向导明确修改。首次安装时，默认路由网卡有唯一全局 IPv4 则选用，否则要求唯一候选或明确填写。
 
 1. 停止应用，备份 `config`、`state`，确认对应镜像可用。若升级需要卸载，选择保留数据。
-2. 安装新 fpk（版本号与镜像 tag 应一致，当前均为 `0.4.8` / `v0.4.8`）
+2. 安装新 fpk（版本号与镜像 tag 应一致，当前均为 `0.5.0` / `v0.5.0`）
 3. 若镜像有更新：
 
    ```bash
-   docker pull ghcr.io/tit1e/opensurge-fnos:v0.4.8
+   docker pull ghcr.io/tit1e/opensurge-fnos:v0.5.0
    # 然后重启 OpenSurge 容器 / 应用
    ```
 
@@ -324,7 +324,7 @@ OPENSURGE_BASE_URL=https://opensurge.example.com
 
    ```bash
    docker rm -f opensurge 2>/dev/null || true
-   docker rmi ghcr.io/tit1e/opensurge-fnos:v0.4.8
+   docker rmi ghcr.io/tit1e/opensurge-fnos:v0.5.0
    ```
 
 ---
@@ -339,7 +339,7 @@ OPENSURGE_BASE_URL=https://opensurge.example.com
 | 2 | 确认 `config.yaml` 中 `gateway.lan_ip` = 地址栏 IP |
 | 3 | `docker ps` / `docker logs opensurge` 看容器是否 healthy |
 | 4 | 换无痕窗口，清掉旧 `opensurge_session` cookie |
-| 5 | 镜像是否含 `/enter`：需使用匹配的 `v0.4.8` 构建，`docker pull` 后再 `up -d` |
+| 5 | 镜像是否含 `/enter`：需使用匹配的 `v0.5.0` 构建，`docker pull` 后再 `up -d` |
 
 ### 9.2 容器起不来 / 不断重启
 
@@ -391,7 +391,7 @@ ss -lnup | grep -E ':53|:61767'
 安装包结构（简化）：
 
 ```text
-opensurge_0.4.8_x86.fpk   # tar.gz
+opensurge_0.5.0_x86.fpk   # tar.gz
 ├── manifest
 ├── ICON.PNG / ICON_256.PNG      # 应用中心图标
 ├── cmd/                         # 生命周期 + fix-appcenter-icons
@@ -419,7 +419,7 @@ opensurge_0.4.8_x86.fpk   # tar.gz
 
 - [ ] 已准备对应架构的 fpk
 - [ ] 选对 x86 / arm fpk  
-- [ ] 镜像 `v0.4.8` 已 pull 或 docker load
+- [ ] 镜像 `v0.5.0` 已 pull 或 docker load
 - [ ] 向导端口、网卡、**lan_ip = 访问 IP**  
 - [ ] 应用已启动，`docker ps` 可见 `opensurge`  
 - [ ] 浏览器打开 `http://<NAS-IP>:61767/enter` 登录后能进总览

@@ -47,7 +47,7 @@ control-run: control-build
 	./bin/opensurge-control --config examples/config.example.yaml
 
 REPO ?= ghcr.io/tit1e/opensurge-fnos
-VERSION ?= v0.4.8
+VERSION ?= v0.5.0
 IMAGE ?= $(REPO):$(VERSION)
 ARCH ?= arm64
 FPK_DIR := packaging/fnos

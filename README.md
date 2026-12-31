@@ -90,6 +90,10 @@ fnOS 部署后，Web GUI 默认在 **`http://<NAS-IP>:61767/enter`**（端口可
 首次登录或升级请读取 `state/store/initial-password`，登录后在快捷设置修改密码。不要把控制端口暴露到公网。
 详见 [飞牛应用中心安装手册](docs/fnos-port/FPK-USER-GUIDE.md) 与 [Docker 部署指南](docs/fnos-port/DEPLOY.md)。
 
+**OpenSurge for fnOS v0.5.0**
+
+手机端新增悬浮导航、策略抽屉与总览下拉刷新，电脑端支持折叠侧栏。外观可跟随系统，或手动选择浅色和深色。可选的 [私有 HTTPS 和 PWA](docs/fnos-port/PWA.md) 需单独部署。
+
 **OpenSurge for fnOS v0.4.8**
 
 [广告过滤管理中心](docs/fnos-port/ADBLOCK.md) 支持规则源、临时暂停、黑白名单、设备例外、拦截记录与七天趋势。已有规则可继续使用。
@@ -199,7 +203,7 @@ make control-build
 
 交付走 Docker 镜像 + 可选 fpk 包装：
 
-- 镜像：`ghcr.io/tit1e/opensurge-fnos:v0.4.8`（多架构）
+- 镜像：`ghcr.io/tit1e/opensurge-fnos:v0.5.0`（多架构）
 - 推镜像：`make docker-push-multiarch VERSION=v0.4.8`（调试用 `make docker-push-dev`）
 - 用户安装：见 [飞牛应用中心安装手册](docs/fnos-port/FPK-USER-GUIDE.md)
 - Compose 手工部署：见 [Docker 部署指南](docs/fnos-port/DEPLOY.md)

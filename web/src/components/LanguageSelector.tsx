@@ -11,6 +11,11 @@ export function LanguageSelector({ language, changing, onChange }: {
     ? t('系统语言：{{language}}', { language: languageDisplayName(resolved) })
     : languageDisplayName(resolved)
 
+  if (import.meta.env.MODE === 'fnos') return <label className="sidebar-control-row">{t('界面语言')}
+    <select value={language} disabled={changing} onChange={event=>onChange(event.target.value as RequestedLanguage)}>
+      <option value="system">{t('跟随系统')}</option><option value="zh-Hans">简体中文</option><option value="en">English</option>
+    </select>
+  </label>
   return <Select className={`sidebar-control-row language-selector ${changing ? 'changing' : ''}`}
     aria-label={t('选择 OpenSurge Web GUI 和菜单栏使用的语言')}
     value={language} disabled={changing} onChange={value => onChange(value as RequestedLanguage)}

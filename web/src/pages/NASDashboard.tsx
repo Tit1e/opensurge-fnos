@@ -1,3 +1,4 @@
+import { MonitorSmartphone, ShieldCheck, Wifi } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, request } from '../api'
 import { DeviceTrafficPanel } from '../components/DeviceTrafficPanel'
@@ -16,6 +17,7 @@ import './nas-dashboard.css'
 
 type Stats = {
   at: number
+  blocked_today?: number
   cpu_us: number | null
   memory: number | null
   started?: number
@@ -275,17 +277,13 @@ export function NASDashboard({ overview, go, refresh, onOpenConnections }: Props
     <div className="nd">
       <header className="nd-head">
         <div>
-          <small>OPENSURGE / FNOS</small>
           <h1>{t('家庭网络总览')}</h1>
+          <small>
+            {t('网关运行时间')} ·{' '}
+            {running && stats?.started ? duration(Math.max(0, stats.at / 1000 - stats.started)) : '—'}
+          </small>
         </div>
-        <button
-          disabled={!st || (!running && st.gateway !== 'stopped' && st.runtime_state !== 'interrupted')}
-          onClick={() =>
-            go('network', st?.runtime_state === 'interrupted' ? 'control' : running ? 'bottom' : undefined)
-          }
-        >
-          {t(st?.runtime_state === 'interrupted' ? '安全清理旧状态' : running ? '停止网关' : '启动网关')}
-        </button>
+        <Wifi className="os-router" size={44} aria-hidden="true" />
       </header>
       {overview?.warnings.map((x) => (
         <div className="notice warn" key={x}>
@@ -306,7 +304,54 @@ export function NASDashboard({ overview, go, refresh, onOpenConnections }: Props
           →
         </button>
       )}
+      <div className="nd-grid os-overview">
+        <div className="os-traffic">
+          <NetworkPulse
+            history={history}
+            available={!!active}
+            connections={
+              active
+                ? active.totals.active_connections +
+                  active.gateway_local.active_connections +
+                  active.unclassified_connections
+                : undefined
+            }
+            open={() => onOpenConnections()}
+          />
+          <div className="os-stats">
+            <button onClick={() => go('devices')}>
+              <MonitorSmartphone />
+              <span>
+                <b>{active?.devices.filter((x) => x.online).length ?? '—'}</b>
+                <small>{t('在线设备')}</small>
+              </span>
+            </button>
+            <button onClick={() => go('adblock')}>
+              <ShieldCheck />
+              <span>
+                <b>{stats?.blocked_today?.toLocaleString() ?? '—'}</b>
+                <small>{t('今日拦截')}</small>
+              </span>
+            </button>
+          </div>
+        </div>
+        <div className="nd-gateway">
+          <header>
+            <h2>{t('网关状态')}</h2>
+            <button onClick={() => go('checkup')}>{t('网络体检')} →</button>
+          </header>
+          <GatewayHealthCard overview={overview} nas />
+        </div>
+      </div>
       <div className="nd-actions">
+        <button
+          disabled={!st || (!running && st.gateway !== 'stopped' && st.runtime_state !== 'interrupted')}
+          onClick={() =>
+            go('network', st?.runtime_state === 'interrupted' ? 'control' : running ? 'bottom' : undefined)
+          }
+        >
+          {t(st?.runtime_state === 'interrupted' ? '安全清理旧状态' : running ? '停止网关' : '启动网关')}
+        </button>
         {(Object.keys(actions) as Action[]).map((key) => (
           <button
             className={key === 'check' ? 'primary' : ''}
@@ -322,32 +367,6 @@ export function NASDashboard({ overview, go, refresh, onOpenConnections }: Props
         ))}
       </div>
       {feedback && <div role="status">{feedback}</div>}
-      <div className="nd-grid">
-        <div className="nd-gateway">
-          <GatewayHealthCard overview={overview} nas />
-          <div className="nd-summary">
-            <button onClick={() => go('devices')}>
-              {t('在线设备')}
-              <b>{active?.devices.filter((x) => x.online).length ?? '—'}</b>
-            </button>
-            <button onClick={() => onOpenConnections()}>
-              {t('活跃连接')}
-              <b>
-                {active
-                  ? active.totals.active_connections +
-                    active.gateway_local.active_connections +
-                    active.unclassified_connections
-                  : '—'}
-              </b>
-            </button>
-            <span>
-              {t('网关运行时间')}
-              <b>{running && stats?.started ? duration(Math.max(0, stats.at / 1000 - stats.started)) : '—'}</b>
-            </span>
-          </div>
-        </div>
-        <NetworkPulse history={history} available={!!active} />
-      </div>
       <DomainLookup />
       <div className="nd-grid">
         <section className="section">

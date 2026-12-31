@@ -7,9 +7,10 @@ import { useTheme } from './hooks/useTheme'
 import { t } from './i18n'
 import './lan-access.css'
 
+
 export function BrowserApp() {
-  useTheme()
   const [session, setSession] = useState<BrowserSession | null>(null)
+  const [theme, setTheme] = useTheme(!session?.authenticated && session?.mode !== 'local')
   const [error, setError] = useState('')
   const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
@@ -44,6 +45,7 @@ export function BrowserApp() {
   }
   if (session?.mode === 'local' || session?.authenticated) return <App />
   return <main className="lan-login"><section className="lan-login-card">
+    {import.meta.env.MODE==='fnos' && <button className="os-login-theme" type="button" onClick={()=>setTheme(theme==='dark'?'light':'dark')}>{t(theme==='dark'?'浅色模式':'深色模式')}</button>}
     <img src="/opensurge-icon.png" alt="" width="64" height="64" />
     <h1>OpenSurge{session && <span> {session.fnos ? 'for fnOS' : 'for Mac'}</span>}</h1>
     <p>{t('局域网管理')}</p>

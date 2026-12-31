@@ -7,6 +7,7 @@ async function start() {
   await prepareLanguage(language)
   activateLanguage(language)
   const { BrowserApp } = await import('./BrowserApp')
+  await import('./fusion.css')
   createRoot(document.getElementById('root')!).render(<StrictMode><BrowserApp /></StrictMode>)
 }
 

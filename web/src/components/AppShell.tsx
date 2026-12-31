@@ -5,7 +5,7 @@ import { useCompactLayout } from '../hooks/useCompactLayout'
 import { t } from '../i18n'
 import { StatusDot } from './Common'
 
-type AppShellProps<Page extends string> = {
+export type AppShellProps<Page extends string> = {
   page: Page
   nav: ReadonlyArray<{ id: Page; label: string; icon: string }>
   status: string

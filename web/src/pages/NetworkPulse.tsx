@@ -1,3 +1,4 @@
+import { Curve } from 'recharts'
 import { useState } from 'react'
 import { t } from '../i18n'
 import { formatRate } from '../trafficFormat'
@@ -5,16 +6,32 @@ import { trafficChartMaximum } from '../trafficChart'
 import type { TrafficHistoryPoint } from '../types'
 
 const clock = (ms: number) => new Date(ms).toLocaleTimeString()
-export function NetworkPulse({ history, available }: { history: TrafficHistoryPoint[]; available: boolean }) {
+export function NetworkPulse({
+  history,
+  available,
+  connections,
+  open,
+}: {
+  connections?: number
+  open?: () => void
+  history: TrafficHistoryPoint[]
+  available: boolean
+}) {
   const [cursor, setCursor] = useState<number>()
+  const [metric, setMetric] = useState<'download' | 'upload'>('download')
   const latest = history.at(-1)
   const end = latest ? Date.parse(latest.sampled_at) : 0
-  const peak = trafficChartMaximum(history.flatMap((x) => [x.upload, x.download]))
+  const peak = trafficChartMaximum(history.map((x) => x[metric]))
   const points = history.map((x) => ({
     ...x,
     at: Date.parse(x.sampled_at),
     x: 100 * (1 + (Date.parse(x.sampled_at) - end) / 60000),
   }))
+  // 保持真实时间轴，采样中断的区段不连线。
+  const curve = points.flatMap((p, i) => {
+    const point = { x: p.x, y: 100 - (p[metric] * 100) / peak }
+    return i && p.at - points[i - 1].at > 5000 ? [{ x: null, y: null }, point] : [point]
+  })
   const active =
     cursor === undefined
       ? undefined
@@ -31,14 +48,17 @@ export function NetworkPulse({ history, available }: { history: TrafficHistoryPo
       </header>
       <div className="nd-rates">
         {series.map((key) => (
-          <div key={key}>
-            <small>
-              <i className={key} />
-              {key === 'download' ? `↓ ${t('下载')}` : `↑ ${t('上传')}`}
-            </small>
+          <button key={key} aria-pressed={metric === key} onClick={() => setMetric(key)}>
+            <small>{key === 'download' ? `↓ ${t('下载')}` : `↑ ${t('上传')}`}</small>
             <strong>{available && latest ? formatRate(latest[key]) : '—'}</strong>
-          </div>
+          </button>
         ))}
+        {open && (
+          <button onClick={open}>
+            <small>{t('活跃连接')} ↗</small>
+            <strong>{connections ?? '—'}</strong>
+          </button>
+        )}
       </div>
       <div
         className="nd-plot"
@@ -66,22 +86,20 @@ export function NetworkPulse({ history, available }: { history: TrafficHistoryPo
           {[0, 50, 100].map((y) => (
             <line key={y} x2="100" y1={y} y2={y} stroke="var(--edge)" vectorEffect="non-scaling-stroke" />
           ))}
-          {series.map((key) => (
-            <path
-              key={key}
-              d={points
-                .map(
-                  (p, i) =>
-                    `${!i || p.at - points[i - 1].at > 5000 ? 'M' : 'L'}${p.x},${100 - (p[key] * 100) / peak}`,
-                )
-                .join(' ')}
-              stroke={`var(--${key})`}
-              fill="none"
-              strokeWidth="2"
-              strokeDasharray={key === 'upload' ? '6 4' : undefined}
-              vectorEffect="non-scaling-stroke"
-            />
-          ))}
+          <defs>
+            <linearGradient id="rate-fill" x2="0" y2="1">
+              <stop stopColor="var(--download)" stopOpacity=".24" />
+              <stop offset="1" stopColor="var(--download)" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <Curve points={curve} baseLine={100} fill="url(#rate-fill)" stroke="none" />
+          <Curve
+            points={curve}
+            stroke="var(--download)"
+            fill="none"
+            strokeWidth={2}
+            vectorEffect="non-scaling-stroke"
+          />
         </svg>
         <small>{formatRate(peak)}</small>
         <small>0</small>
