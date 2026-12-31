@@ -20,6 +20,14 @@ sudo install -m 0700 online-upgrade.py /usr/local/sbin/opensurge-online-upgrade
 
 在 NAS 终端运行 `sudo /usr/bin/python3 -IB /usr/local/sbin/opensurge-online-upgrade vX.Y.Z`，把参数替换为更高的已发布稳定版。当前版本和目标版本都需要公开的 x86 FPK 及校验文件。工具预拉目标镜像，输入目标标签确认后才启动升级监护和双盘备份。备份验证通过后尝试调用应用中心。若飞牛 CLI 未实际执行更新，在监护等待的 20 分钟内手动上传同一版 FPK。保持终端打开，以应用中心版本、运行镜像和监护结果共同判断。持续本地故障只回退运行镜像，应用中心登记版本仍需管理员核对。外网失败不触发镜像回退。
 
+### 升级诊断
+
+每次运行在宿主机 `/var/log/opensurge-upgrade/` 中创建一份 JSONL，目录权限 0700，文件权限 0600。文件名与本次 systemd 监护单元一致。可按相同单元名查询 `journalctl -u`。写入失败时终端提示，保留原有升级监护。日志不会随安装包临时目录一起清理。
+
+- `cli_end` 分开记录标准输出和错误输出的字节数、前 64 KiB 中匹配到的提示类别和数字错误码，另记耗时、退出码或超时。原文、向导参数、签名指纹和地址不写入日志。`unrecognized` 表示有输出但没有匹配已知提示。
+- `center_at_return` 表示 CLI 返回时是否已在应用中心新增日志中观察到对应版本的升级任务。`not_seen` 仅表示尚未观察到，`unknown` 表示证据不可用。`center_task` 分开记录返回时和随后监护期间观察到的事件，后者可能来自手动安装。日志轮转、截断或增量超过 1 MiB 时停止关联并记录 `center_log_gap`。
+- `verification` 记录目标版本运行状态、镜像和监护健康检查的变化。只有三者均通过才记录 `verified`，代理结果单独列出。退出码为 0 不能单独证明升级成功。安装命令超时后仍继续观察，重试之前先检查应用中心，避免重复安装。
+
 ## 订阅隧道
 
 仅适用于已按 [订阅分发巡检](CHECKUP.md) 配置的 `sub-tunnel` 项目。服务名须为 `connector`，容器名 `sub-tunnel`，固定摘要的 `cloudflare/cloudflared` 镜像，host 网络。定时器需要宿主机 Docker 管理权限。

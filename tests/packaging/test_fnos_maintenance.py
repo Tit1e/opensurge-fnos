@@ -68,11 +68,14 @@ class Maintenance(unittest.TestCase):
 
         for backup in [False, True]:
             logs = iter(['READY '+'a'*64 if backup else 'FAILED', 'upgrade DNS/TUN OK; proxy: True'])
-            with patch.object(online.os,'geteuid',return_value=0), patch.object(online.os,'uname') as host, \
+            with patch.object(online,'Diagnostics') as diagnostic, patch.object(online, 'CENTER_LOG', Path('/nonexistent/test-info.log')), \
+                    patch.object(online.os,'geteuid',return_value=0), patch.object(online.os,'uname') as host, \
                     patch.object(online,'read',side_effect=inspect), patch.object(online,'installed',return_value=True), \
                     patch.object(online,'package',side_effect=['old.fpk','new.fpk']), patch('builtins.input',return_value='v0.4.7'), \
                     patch.object(online.subprocess,'run') as run:
+                diagnostic.return_value.unit = 'opensurge-upgrade-test'
                 host.return_value.machine='x86_64'
+                run.return_value = online.subprocess.CompletedProcess([], 0, b'Application [opensurge] is installed.', b'')
                 if backup:
                     online.upgrade('v0.4.7')
                 else:
@@ -81,3 +84,76 @@ class Maintenance(unittest.TestCase):
                 calls = [call.args[0] for call in run.call_args_list]
                 self.assertEqual(calls[1][0], 'systemd-run')
                 self.assertEqual(calls[2:], [['appcenter-cli','install-fpk','new.fpk']] if backup else [])
+
+
+class UpgradeDiagnostics(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name).resolve()
+        self.info = self.root / 'info.log'
+        self.info.write_text('msg="upgrade app" appName=opensurge class=upgrade version=0.4.7\n')
+        paths = patch.multiple(online, LOG_DIR=self.root/'log', CENTER_LOG=self.info)
+        paths.start()
+        self.addCleanup(paths.stop)
+        self.diag = online.Diagnostics()
+
+    def rows(self):
+        raw = self.diag.path.read_text()
+        self.assertNotIn('sensitive-sample', raw)
+        return [online.json.loads(line) for line in raw.splitlines()]
+
+    def test_zero_exit_without_task_and_later_manual_install(self):
+        proc = online.subprocess.CompletedProcess([], 0, b'Application [opensurge] is installed.',
+                                                b'https://sensitive-sample error code 123\n')
+        with patch.object(online.subprocess, 'run', return_value=proc):
+            events = online.install_package('app.fpk', 'v0.4.7', self.diag)
+        start, end, center = self.rows()
+        self.assertEqual(start['event'], 'cli_start')
+        self.assertEqual(end['returncode'], 0)
+        self.assertGreaterEqual(end['duration_ms'], 0)
+        self.assertEqual(end['stdout']['hints'], ['already_installed'])
+        self.assertEqual(end['stderr']['error_codes'], ['123'])
+        self.assertEqual(center['evidence'], 'not_seen')
+        self.assertEqual(self.diag.path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.diag.path.parent.stat().st_mode & 0o777, 0o700)
+        with self.info.open('a') as f:
+            f.write('msg="upgrade app" appName=other class=upgrade version=0.4.7\n')
+            f.write('msg="upgrade app" appName=opensurge class=upgrade version=0.4.70\n')
+            f.write('msg="upgrade app" appName=opensurge class=upgrade version=0.4.7\n')
+            f.write('msg="manual package installation authorized" appName=opensurge class=upgrade '
+                    'version=0.4.7 signatureStatus=unsigned fingerprint=sensitive-sample\n')
+            f.write('msg=success appName=opensurge class=upgrade version=0.4.7')
+        events.poll('monitor')
+        self.assertEqual(len(self.rows()), 5)
+        with self.info.open('a') as f:
+            f.write('\n')
+        events.poll('monitor')
+        events.poll('monitor')
+        self.assertEqual([r['kind'] for r in self.rows()[3:]], ['started','authorized','success'])
+        self.assertTrue(all(r['phase']=='monitor' for r in self.rows()[3:]))
+
+    def test_nonzero_and_timeout_are_diagnostic_only(self):
+        self.info.unlink()
+        proc = online.subprocess.CompletedProcess([], 7, b'', b'signature confirmation --env sensitive-sample')
+        with patch.object(online.subprocess, 'run', return_value=proc):
+            online.install_package('app.fpk', 'v0.4.7', self.diag)
+        self.assertEqual(self.rows()[-2]['returncode'], 7)
+        self.assertEqual(self.rows()[-2]['stderr']['hints'], ['signature','confirmation','wizard'])
+        self.assertEqual(self.rows()[-1]['evidence'], 'unknown')
+        timeout = online.subprocess.TimeoutExpired('test', 180, output=b'sensitive-sample', stderr=b'cancelled')
+        with patch.object(online.subprocess, 'run', side_effect=timeout):
+            online.install_package('app.fpk', 'v0.4.7', self.diag)
+        self.assertEqual(self.rows()[-2]['outcome'], 'timeout')
+        self.assertIsNone(self.rows()[-2]['returncode'])
+
+    def test_log_rotation_and_unsafe_directory(self):
+        events = online.CenterEvents('v0.4.7', self.diag)
+        self.info.rename(self.root/'rotated')
+        self.info.write_text('msg=success appName=opensurge class=upgrade version=0.4.7\n')
+        events.poll('monitor')
+        self.assertFalse(events.available)
+        self.assertFalse(events.observed)
+        self.assertEqual(self.rows()[-1]['event'], 'center_log_gap')
+        online.LOG_DIR.chmod(0o755)
+        self.assertTrue(online.Diagnostics().disabled)
