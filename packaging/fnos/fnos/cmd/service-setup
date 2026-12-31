@@ -97,11 +97,39 @@ live_pair() {
     fi
 }
 
+# 容器保存主配置后属主为 root:root 0640，普通包账号不应获得其中的密钥。
+# 只在两个持久化副本一致时沿用它们；网卡名过旧则仅按同一 IP 唯一匹配。
+saved_network_pair() {
+    local file pair="" found addr dev
+    for file in "${NETWORK_SAVE}" "${INST_VARIABLES}"; do
+        [ -f "${file}" ] || continue
+        found=$(awk -F= '$1=="wizard_interface" {iface=$2;ni++}
+            $1=="wizard_lan_ip" {ip=$2;na++}
+            END {if (ni!=1 || na!=1 || iface !~ /^[A-Za-z0-9_.-]+$/ || split(ip,a,"[.]")!=4) exit 1
+                for(i=1;i<=4;i++) if(a[i] !~ /^[0-9]+$/ || a[i]+0>255) exit 1
+                print iface,ip}' "${file}") || return 1
+        [ -z "${pair}" ] || [ "${pair}" = "${found}" ] || return 1
+        pair="${found}"
+    done
+    [ -n "${pair}" ] || return 1
+    dev="${pair% *}"; addr="${pair##* }"
+    if ! live_pair "${dev}" "${addr}"; then
+        live_pair "" "${addr}" || printf '%s\n' "${pair}"
+    fi
+}
+
 resolve_network_settings() {
     local mode="$1" iface="${wizard_interface:-}" lan_ip="${wizard_lan_ip:-}" pair="" current=""
     NETWORK_CHANGED=false
     if [ -f "${CONFIG_FILE}" ]; then
-        current=$(configured_pair) || error_exit '无法读取已有 gateway.interface 和 gateway.lan_ip，未覆盖网络设置。请检查 config.yaml。'
+        if [ ! -r "${CONFIG_FILE}" ]; then
+            current=$(saved_network_pair) || error_exit '主配置受保护且网卡副本缺失或冲突，已停止，未覆盖网络设置。'
+            if [ "${mode}" = config ] && { ! is_auto_network_value interface "${iface}" || ! is_auto_network_value lan_ip "${lan_ip}"; } && [ "${iface} ${lan_ip}" != "${current}" ]; then
+                error_exit '主配置受保护，请使用 OpenSurge 管理页面调整网卡。'
+            fi
+        else
+            current=$(configured_pair) || error_exit '无法读取已有 gateway.interface 和 gateway.lan_ip，未覆盖网络设置。请检查 config.yaml。'
+        fi
     fi
     if is_auto_network_value interface "${iface}"; then iface=""; fi
     if is_auto_network_value lan_ip "${lan_ip}"; then lan_ip=""; fi

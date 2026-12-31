@@ -128,6 +128,22 @@ class NetworkCallbacks(unittest.TestCase):
             self.run_hook('upgrade')
             self.check_pair('lan2', '10.0.1.8')
 
+    def test_package_cannot_read_root_config(self):
+        self.config.chmod(0)
+        try:
+            if os.access(self.config, os.R_OK):
+                self.skipTest('run as an unprivileged fnOS package account')
+            self.run_hook('upgrade')
+            self.check_pair()
+            self.save('enp3s0', '10.0.0.8')
+            self.run_hook('upgrade')
+            self.check_pair()
+            self.variables.write_text('wizard_interface=lan2\nwizard_lan_ip=10.0.1.8\n')
+            self.run_hook('upgrade', ok=False)
+        finally:
+            self.config.chmod(0o600)
+        self.assertEqual(self.config.read_text(), self.original)
+
     def test_unknown_config_preserves_files(self):
         self.config.write_text('gateway: {}\n')
         self.run_hook('upgrade', ok=False)

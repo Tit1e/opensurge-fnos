@@ -284,7 +284,7 @@ OPENSURGE_BASE_URL=https://opensurge.example.com
 
 ## 7. 升级与重装
 
-从 v0.3.11 起，升级或保留数据重装以 `config.yaml` 的 `gateway.interface` 和 `gateway.lan_ip` 为准，同步 `.network` 与 `installer-variables`。即使网卡暂时离线也不改选其他接口。无法解析主配置时停止并提示检查；如 NAS 真正换了网卡，请在配置向导明确修改。首次安装时，默认路由网卡有唯一全局 IPv4 则选用，否则要求唯一候选或明确填写。
+从 v0.3.11 起，升级或保留数据重装以 `config.yaml` 的 `gateway.interface` 和 `gateway.lan_ip` 为准，同步 `.network` 与 `installer-variables`。即使网卡暂时离线也不改选其他接口。若容器写入的主配置为 root 私有，普通包账号只读取一致的已保存网络副本，按原 IPv4 唯一匹配实际接口，不放宽主配置权限。副本冲突或可读主配置无法解析时停止并提示检查；如 NAS 真正换了网卡，请在配置向导明确修改。首次安装时，默认路由网卡有唯一全局 IPv4 则选用，否则要求唯一候选或明确填写。
 
 1. 停止应用，备份 `config`、`state`，确认对应镜像可用。若升级需要卸载，选择保留数据。
 2. 安装新 fpk（版本号与镜像 tag 应一致，当前均为 `0.4.1` / `v0.4.1`）
