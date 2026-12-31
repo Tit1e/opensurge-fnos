@@ -36,6 +36,7 @@ def version():
     require(f'VERSION ?= {tag}' in (ROOT / 'Makefile').read_text().splitlines(), 'Makefile version mismatch')
     require(f'{IMAGE}:{tag}}}' in (ROOT / 'docker-compose.yml').read_text(), 'Compose version mismatch')
     require(f"|| '{tag}'" in (ROOT / 'web/vite.config.ts').read_text(), 'Web version mismatch')
+    require(f'const fnosVersion = "{tag}"' in (ROOT / 'internal/controlapi/fnos_updates.go').read_text().splitlines(), 'Control version mismatch')
     return value
 
 

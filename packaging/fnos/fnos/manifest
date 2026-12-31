@@ -1,5 +1,5 @@
 appname         = opensurge
-version         = 0.4.6
+version         = 0.4.7
 display_name    = OpenSurge
 platform        = x86
 maintainer      = funchs

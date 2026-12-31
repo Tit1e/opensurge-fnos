@@ -1,0 +1,22 @@
+[Unit]
+Description=Check the OpenSurge subscription tunnel
+After=docker.service network-online.target
+ConditionPathIsDirectory=/vol2/@appdata/opensurge/state/store
+ConditionPathExists=/vol2/@appdata/opensurge/state/store/delivery.json
+ConditionPathExists=/var/run/docker.sock
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -IB /usr/local/sbin/opensurge-tunnel-watch
+StateDirectory=opensurge-tunnel
+StateDirectoryMode=0700
+UMask=0077
+TimeoutStartSec=100
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/vol2/@appdata/opensurge/state/store
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+IPAddressDeny=any
+IPAddressAllow=localhost

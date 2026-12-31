@@ -86,6 +86,8 @@ func TestNASDirectLAN(t *testing.T) {
 			t.Fatalf("%s: unexpected status %d", endpoint, w.Code)
 		}
 	}
+	check("/api/v1/updates", client, host, host, "", "", 401)
+	check("/api/v1/updates/download", client, host, host, "", "", 401)
 	check("/api/v1/dashboard", client, host, host, "", "", 401)
 	check("/api/v1/checkup", client, host, host, "", "", 401)
 	check(prefs, client, host, host, "", "", 401)

@@ -26,6 +26,7 @@ jobs:
       - name: Test release checks, upgrade guard and kernel cache
         run: |
           python3 -IB -m unittest discover -s tests/packaging -p 'test_fnos_release.py'
+          python3 -IB -m unittest discover -s tests/packaging -p 'test_fnos_maintenance.py'
           python3 -IB -m unittest discover -s tests/packaging -p 'test_upgrade_guard.py'
           python3 -IB -m unittest discover -s tests/packaging -p 'test_mihomo_cache.py'
 
