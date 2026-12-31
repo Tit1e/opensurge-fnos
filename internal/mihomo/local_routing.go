@@ -68,7 +68,7 @@ func IsLocalRoutingGroup(name string) bool {
 func VisibleProxyGroups(groups []ProxyGroup) []ProxyGroup {
 	visible := make([]ProxyGroup, 0, len(groups))
 	for _, group := range groups {
-		if IsLocalRoutingGroup(group.Name) {
+		if IsLocalRoutingGroup(group.Name) || IsAISelector(group.Name) {
 			continue
 		}
 		group = visibleGroupOptions(group)

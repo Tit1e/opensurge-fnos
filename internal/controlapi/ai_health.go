@@ -14,11 +14,11 @@ import (
 	"time"
 
 	"open-mihomo-gateway/internal/config"
-	"open-mihomo-gateway/internal/mihomo"
 )
 
 type aiMonitor struct {
 	mu      sync.Mutex
+	fail    aiFailover
 	dir     string
 	enabled map[string]bool
 	history []aiSample
@@ -35,6 +35,7 @@ func (m *aiMonitor) bucket(hour int64) string {
 
 func newAIMonitor(store string) *aiMonitor {
 	m := &aiMonitor{dir: filepath.Join(store, "ai-health"), enabled: map[string]bool{"GPT": true, "Claude": true, "Antigravity": true}, probe: probeAI}
+	m.loadFailover()
 	data, err := os.ReadFile(filepath.Join(m.dir, "settings.json"))
 	if !errors.Is(err, os.ErrNotExist) {
 		var settings map[string]bool
@@ -133,7 +134,7 @@ func (m *aiMonitor) reports(detail string, now int64) []aiReport {
 }
 
 func (s *Server) monitorAI(ctx context.Context) {
-	runAISchedule(ctx, func() { s.checkAI(ctx, "") })
+	runAISchedule(ctx, func() { s.checkAIRound(ctx, "", true) })
 }
 
 func runAISchedule(ctx context.Context, check func()) {
@@ -152,6 +153,9 @@ func runAISchedule(ctx context.Context, check func()) {
 }
 
 func (s *Server) checkAI(ctx context.Context, id string) string {
+	return s.checkAIRound(ctx, id, false)
+}
+func (s *Server) checkAIRound(parent context.Context, id string, scheduled bool) string {
 	m := s.aiHealth
 	m.mu.Lock()
 	if m.busy || time.Since(m.last) < 10*time.Second {
@@ -171,7 +175,7 @@ func (s *Server) checkAI(ctx context.Context, id string) string {
 	m.busy = true
 	m.mu.Unlock()
 	defer func() { m.mu.Lock(); m.busy = false; m.mu.Unlock() }()
-	ctx, cancel := context.WithTimeout(ctx, 22*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 22*time.Second)
 	defer cancel()
 	cfg, err := config.LoadRuntime(s.configPath)
 	if err != nil {
@@ -186,7 +190,8 @@ func (s *Server) checkAI(ctx context.Context, id string) string {
 	m.mu.Unlock()
 	// 只读提供商归属，不调用 /delay、不刷新订阅、不写入任何策略或测速历史。
 	names := map[string]string{}
-	if snapshot, err := mihomo.FetchProxyHealth(ctx, cfg); err == nil {
+	snapshot, healthErr := s.fetchProxyHealth(ctx, cfg)
+	if healthErr == nil {
 		for _, p := range snapshot.Proxies {
 			if p.Provider != "" {
 				if old, ok := names[p.Name]; ok && old != p.Provider {
@@ -218,8 +223,11 @@ func (s *Server) checkAI(ctx context.Context, id string) string {
 		return "interrupted"
 	}
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	m.record(rows, time.Now().Unix())
+	m.mu.Unlock()
+	if scheduled && healthErr == nil {
+		s.failoverAI(parent, cfg, rows, snapshot.Proxies)
+	}
 	return ""
 }
 
@@ -238,6 +246,7 @@ func (s *Server) handleAIHealth(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	modes := s.aiModes(r.Context())
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if r.Method == http.MethodPut {
@@ -253,6 +262,10 @@ func (s *Server) handleAIHealth(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 400, "invalid_request", "Unknown group")
 			return
 		}
+		if m.busy {
+			writeError(w, 409, "busy", "busy")
+			return
+		}
 		old := m.enabled[req.Group]
 		m.enabled[req.Group] = *req.Enabled
 		raw, _ := json.Marshal(m.enabled)
@@ -261,9 +274,10 @@ func (s *Server) handleAIHealth(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 500, "save_failed", "Cannot save settings")
 			return
 		}
+		m.fail.reset(req.Group)
 		if m.warning == "settings" {
 			m.warning = ""
 		}
 	}
-	writeJSON(w, 200, map[string]any{"schema_version": SchemaVersion, "busy": m.busy, "enabled": m.enabled, "warning": m.warning, "targets": m.reports(r.URL.Query().Get("detail"), time.Now().Unix())})
+	writeJSON(w, 200, map[string]any{"schema_version": SchemaVersion, "busy": m.busy, "enabled": m.enabled, "warning": m.warning, "switch_blocked": m.fail.blocked, "modes": modes, "switches": m.fail.Events, "targets": m.reports(r.URL.Query().Get("detail"), time.Now().Unix())})
 }

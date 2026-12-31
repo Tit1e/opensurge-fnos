@@ -2,11 +2,11 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, it, vi } from 'vitest'
-import { request } from '../api'
+import { api, request } from '../api'
 import { AIHealthPage } from './AIHealthPage'
 import { activateLanguage } from '../i18n'
 
-vi.mock('../api', () => ({ request: vi.fn() }))
+vi.mock('../api', () => ({ request: vi.fn(), api: { selectPolicy: vi.fn() } }))
 afterEach(() => { cleanup(); vi.resetAllMocks() })
 
 const latest = { at: Math.floor(Date.now() / 1000), status: 'challenge', http: 403, first_ms: 451, chain: ['Claude', 'US', 'example'] }
@@ -35,4 +35,19 @@ it('does not offer probes when the gateway is stopped', async () => {
   render(<AIHealthPage running={false} />)
   expect((await screen.findByText('立即检查') as HTMLButtonElement).disabled).toBe(true)
   expect(request).toHaveBeenCalledTimes(1)
+})
+
+it('only opts into smart routing after an explicit click and can restore the region', async () => {
+  activateLanguage('zh-Hans')
+  const user = userEvent.setup()
+  const smart = '智能切换 · Claude · US 美国'
+  const mode = { selected: 'US 美国', options: [smart], active: false }
+  vi.mocked(request).mockResolvedValueOnce({ ...response, modes: { Claude: mode } }).mockResolvedValue({ ...response, modes: { Claude: { ...mode, region: 'US 美国', selected: smart, active: true } } })
+  render(<AIHealthPage running />)
+  const button = await screen.findByRole('button', { name: smart })
+  expect(api.selectPolicy).not.toHaveBeenCalled()
+  await user.click(button)
+  expect(api.selectPolicy).toHaveBeenCalledWith('Claude', smart)
+  await user.click(await screen.findByRole('button', { name: /退出智能切换/ }))
+  expect(api.selectPolicy).toHaveBeenLastCalledWith('Claude', 'US 美国')
 })

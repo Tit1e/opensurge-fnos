@@ -1,0 +1,6 @@
+--- a/hub/route/proxies.go
++++ b/hub/route/proxies.go
+@@ -31 +31,2 @@
+-		r.Get("/delay", getProxyDelay)
++		r.Get("/delay", getProxyDelay)
++		r.Post("/ai-probe", probeAIEndpoint)

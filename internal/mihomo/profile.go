@@ -227,6 +227,9 @@ func parseImportedProfile(data []byte) (importedProfile, error) {
 
 func validateLocalRoutingNamespace(sections map[string]*yaml.Node, inventory importedProfileInventory) error {
 	for name, section := range inventory.targets {
+		if IsAISelector(name) {
+			return fmt.Errorf("reserved AI selector %q", name)
+		}
 		if IsLocalRoutingGroup(name) {
 			return fmt.Errorf("imported mihomo profile %s name %q occupies reserved %s namespace", section, name, LocalRoutingGroupPrefix)
 		}

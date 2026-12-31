@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { request } from '../api'
+import { api, request } from '../api'
 import { PageHeader } from '../components/Common'
 import { t } from '../i18n'
 import { watchVisibleRefresh } from '../visibility'
@@ -7,8 +7,11 @@ import './ai-health.css'
 
 type Sample = { at: number; status: string; http?: number; tunnel_ms?: number; tls_ms?: number; first_ms?: number; chain?: string[]; provider?: string; rule?: string }
 type Report = { id: string; group: string; host: string; latest?: Sample; count: number; reachable: number; failures: number; history?: Sample[] }
-type Response = { targets: Report[]; enabled: Record<string, boolean>; busy: boolean; warning: string }
+type Mode = { selected: string; options: string[] | null; active: boolean; region?: string }
+type Switch = { at: number; service: string; target: string; reason: string; region: string; from: string; to?: string; state: string }
+type Response = { switch_blocked?: boolean; modes?: Record<string, Mode>; switches?: Switch[]; targets: Report[]; enabled: Record<string, boolean>; busy: boolean; warning: string }
 const labels: Record<string, string> = {
+  pending: '待核实', switched: '切换成功', rolled_back: '验证失败，已回退', unconfirmed: '切换结果待核实', no_candidate: '无可用备用节点',
   ok: '入口正常', auth_required: '可达 · 需要认证', edge_only: '仅确认入口可达', challenge: '人机验证', forbidden: '访问被拒绝',
   region: '地区限制', limited: '请求受限', server_error: '服务端异常', redirect: '入口重定向', unexpected: '非预期响应',
   timeout: '请求超时', tls_error: 'TLS 错误', dns_error: 'DNS 错误', connection_error: '连接失败',
@@ -47,16 +50,38 @@ export function AIHealthPage({ running }: { running: boolean }) {
     if (!pending) return watchVisibleRefresh(() => load(), 15000, false)
   }, [load, pending])
   useEffect(() => { void load() }, [load])
+  const select = async (group: string, policy: string) => {
+    ++serial.current
+    setPending(true)
+    try {
+      await api.selectPolicy(group, policy)
+      await load()
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)) }
+    finally { setPending(false) }
+  }
   const busy = pending || data?.busy
   const check = (id = '') => load('/tests', { method: 'POST', body: JSON.stringify({ id }) })
   return <>
-    <PageHeader eyebrow="OpenSurge" title="AI 健康" description="每 60 秒通过当前出口检查公开入口。只监控，不切换节点，不调用模型。" action={<button className="primary" disabled={!running || busy || !data || !Object.values(data.enabled).some(Boolean)} onClick={() => void check()}>{t(busy ? '检查中…' : '检查已启用服务')}</button>} />
+    <PageHeader eyebrow="OpenSurge" title="AI 健康" description="默认只监控。选用智能切换后，同一入口连续 3 次故障才会验证同地区备用节点，不切换共享地区组。" action={<button className="primary" disabled={!running || busy || !data || !Object.values(data.enabled).some(Boolean)} onClick={() => void check()}>{t(busy ? '检查中…' : '检查已启用服务')}</button>} />
     {!running && <p role="status">{t('网关未就绪')}</p>}
     {error && <p role="alert">{error}</p>}
-    {data?.warning && <p role="alert">{t(data.warning === 'settings' ? '设置读取失败，已暂停自动检查' : '部分历史未能读取或保存')}</p>}
+    {data?.switch_blocked && <p role="alert">{t('无法读写切换记录，自动切换已暂停')}</p>}
+    {data?.warning && data.warning !== 'switches' && <p role="alert">{t(data.warning === 'settings' ? '设置读取失败，已暂停自动检查' : '部分历史未能读取或保存')}</p>}
     <p className="ai-note">{t('24 小时响应率只统计收到 HTTP 响应的比例，包括验证和拒绝请求。实际账号和模型可用性需另行确认。')}</p>
-    {data && Object.entries(data.enabled).map(([group, enabled]) => <section className="section ai-group" key={group}>
+    {data && Object.entries(data.enabled).map(([group, enabled]) => {
+      const mode = data.modes?.[group]
+      const events = data.switches?.filter(e => e.service === group && Date.now() / 1000 - e.at < 86400) ?? []
+      return <section className="section ai-group" key={group}>
       <header><h2>{group}</h2><label><input type="checkbox" checked={enabled} disabled={busy} onChange={() => void load('/settings', { method: 'PUT', body: JSON.stringify({ group, enabled: !enabled }) })} /> {t('自动检查')}</label></header>
+      {mode && <div className="ai-mode">
+        <p>{t('当前策略')}：<strong>{mode.selected}</strong> · {t(!mode.region ? '仅监控' : !enabled || !mode.active || data.switch_blocked ? '自动切换暂停' : '已启用故障切换')}</p>
+        {mode.options?.filter(option => option !== mode.selected).map(option => <button key={option} disabled={busy || !running || !enabled || data.switch_blocked} onClick={() => void select(group, option)}>{option}</button>)}
+        {mode.region && <button disabled={busy || !running} onClick={() => void select(group, mode.region!)}>{t('退出智能切换')} · {mode.region}</button>}
+        {!!mode.options?.length && <p>{t('点击选项会立即更改该服务的策略。暂停自动检查将暂停故障切换；退出则恢复普通地区组。')}</p>}
+      </div>}
+      {!!events.length && <details className="ai-events"><summary>{t('近 24 小时切换记录')} · {events.length}</summary>
+        {events.map(e => <p key={e.at}><time>{new Date(e.at * 1000).toLocaleString()}</time> · {data.targets.find(x => x.id === e.target)?.host ?? e.target} · {t(labels[e.reason] ?? e.reason)} · {e.region} · {e.from}{e.to && ` → ${e.to}`} · <strong>{t(labels[e.state] ?? e.state)}</strong></p>)}
+      </details>}
       {data.targets.filter(x => x.group === group).map(x => <article key={x.id}>
         <div className="ai-row"><div><strong>{x.host}</strong>
           <p>{t('24 小时响应率')} {x.count ? `${(100 * x.reachable / x.count).toFixed(1)}% (${x.reachable}/${x.count})` : '—'} · {t('连续无响应')} {x.failures}</p>
@@ -65,8 +90,8 @@ export function AIHealthPage({ running }: { running: boolean }) {
         </div>
         {x.latest ? <div>{enabled && running && Date.now() / 1000 - x.latest.at > 150 && <span className="pill bad">{t('记录已过期')}</span>}<Result sample={x.latest} /></div> : <p>{t('暂无检查记录')}</p>}
         </div>
-        {detail === x.id && x.history && <div className="ai-history">{x.history.slice(0, limit).map(row => <Result key={row.at} sample={row} />)}{limit < x.history.length && <button onClick={() => setLimit(limit + 30)}>{t('加载更多')}</button>}</div>}
+        {detail === x.id && x.history && <div className="ai-history">{x.history.slice(0, limit).map((row, index) => <Result key={`${row.at}-${index}`} sample={row} />)}{limit < x.history.length && <button onClick={() => setLimit(limit + 30)}>{t('加载更多')}</button>}</div>}
       </article>)}
-    </section>)}
+    </section>})}
   </>
 }

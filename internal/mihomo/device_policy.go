@@ -157,6 +157,7 @@ func composeImportedPolicySections(cfg config.Config, imported *importedProfile,
 		return "", err
 	}
 	appendImportedSelectorGroups(imported, tailscaleExitSelectorGroups(cfg))
+	appendAISelectors(imported)
 	appendImportedLocalRoutingGroups(imported, localRouting.Groups)
 	if len(policy.groups) > 0 {
 		appendImportedSelectorGroups(imported, policy.groups)

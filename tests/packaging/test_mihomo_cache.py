@@ -82,6 +82,8 @@ class MihomoCache(unittest.TestCase):
         self.patch.write_text('--- a/source.txt\n+++ b/source.txt\n@@ -1 +1 @@\n-before\n+after\n')
         self.provider_patch = patchdir / '0003-group-member-providers.patch'
         self.provider_patch.write_text('--- a/source.txt\n+++ b/source.txt\n@@ -1 +1 @@\n-after\n+providers\n')
+        (patchdir / '0004-ai-probe.patch').write_text('--- a/fixture.txt\n+++ b/fixture.txt\n@@ -1 +1 @@\n-before\n+probe\n')
+        (patchdir / 'overlay/ai_probe.go').write_text('// fixture\n')
         self.dependency_patch = patchdir / '0002-sing-tun-validate-packet-input.patch'
         self.dependency_patch.write_text('--- a/source.txt\n+++ b/source.txt\n@@ -1 +1 @@\n-before\n+validated\n')
         self.sing_tun = self.root / 'cached sing-tun'
@@ -94,6 +96,8 @@ class MihomoCache(unittest.TestCase):
         (self.source / 'source.txt').write_text('before\n')
         (self.source / 'go.sum').write_text('github.com/metacubex/sing-tun v0.4.30 h1:fixture\n')
         self.archive = self.root / 'source.tar.gz'
+        (self.source / 'hub/route').mkdir(parents=True)
+        (self.source / 'fixture.txt').write_text('before\n')
         self.pin_archive(PIN)
         self.go = self.root / 'go'
         self.go.write_text(f'#!{sys.executable}\n' + FAKE_GO)

@@ -19,7 +19,7 @@
 > **v0.3.6 Verdilion** (device workbench, connections page, policy workspace,
 > Tailscale outbound, source snapshot export). Delivery:
 >
-> - Docker image `ghcr.io/tit1e/opensurge-fnos:v0.3.7` (`linux/amd64` + `linux/arm64`)
+> - Docker image `ghcr.io/tit1e/opensurge-fnos:v0.3.8` (`linux/amd64` + `linux/arm64`)
 > - Optional **fnOS App Center `.fpk`** package (recommended for end users)
 >
 > | Audience | Doc |
@@ -97,9 +97,9 @@ project knowledge is versioned beside the code, risky network behavior has
 executable proof gates, and virtual-lab plus real-device evidence is fed back
 into the next engineering loop.
 
-### AI health (fnOS v0.3.7)
+### AI health (fnOS v0.3.8)
 
-The gateway probes seven public web and API endpoints every 60 seconds through existing routes. Checks are enabled by default and can be paused per group. No credentials, model calls or node changes. The 24-hour HTTP response rate includes challenges and denials; it does not measure model availability. Local records and settings live in `state/store/ai-health`.
+The gateway probes seven public web and API endpoints every 60 seconds through existing routes. Checks are enabled by default and can be paused per group. No credentials or model calls. Smart failover is opt-in per service and region. It checks up to three candidates after three consecutive transport or server failures, without changing the shared region group. Switching back to the regular region opts out. The 24-hour HTTP response rate includes challenges and denials; it does not measure model availability. Local records and settings live in `state/store/ai-health`.
 
 ## Capabilities
 
