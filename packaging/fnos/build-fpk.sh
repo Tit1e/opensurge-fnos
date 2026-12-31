@@ -48,10 +48,11 @@ do
 done
 
 # ICON.PNG 规范为 64x64（安装进度 / 应用中心列表）
-ICON_W=$(magick identify -format '%w' fnos/ICON.PNG 2>/dev/null || echo 0)
-ICON_H=$(magick identify -format '%h' fnos/ICON.PNG 2>/dev/null || echo 0)
-if [ "${ICON_W}" != "64" ] || [ "${ICON_H}" != "64" ]; then
-    echo "Warning: ICON.PNG is ${ICON_W}x${ICON_H}, official size is 64x64" >&2
+if command -v magick >/dev/null 2>&1; then
+    icon_size=$(magick identify -format '%wx%h' fnos/ICON.PNG)
+    if [ "$icon_size" != "64x64" ]; then
+        echo "Warning: ICON.PNG is ${icon_size}, official size is 64x64" >&2
+    fi
 fi
 
 # 计算 app.tgz 的 MD5 校验和
@@ -150,13 +151,15 @@ for PLATFORM in ${PLATFORMS}; do
     rm -rf "${BUILD_DIR}"
 
     # 校验：包内不得含 AppleDouble，且 ICON 存在
-    if tar tzf "${SCRIPT_DIR}/${FPK_NAME}" | grep -E '(^|/)\._' >/dev/null; then
+    # 先读完目录，避免 grep -q 提前关闭管道导致 GNU tar 在 pipefail 下失败。
+    members=$(tar tzf "${SCRIPT_DIR}/${FPK_NAME}")
+    if grep -E '(^|/)\._' <<<"$members" >/dev/null; then
         echo "Error: fpk still contains AppleDouble ._* entries" >&2
         exit 1
     fi
-    tar tzf "${SCRIPT_DIR}/${FPK_NAME}" | grep -qx 'ICON.PNG' \
+    grep -Fqx 'ICON.PNG' <<<"$members" \
         || { echo "Error: ICON.PNG missing or wrong path in fpk" >&2; exit 1; }
-    tar tzf "${SCRIPT_DIR}/${FPK_NAME}" | grep -qx 'ICON_256.PNG' \
+    grep -Fqx 'ICON_256.PNG' <<<"$members" \
         || { echo "Error: ICON_256.PNG missing or wrong path in fpk" >&2; exit 1; }
 
     echo "✓ Package created: ${FPK_NAME} ($(du -h "${SCRIPT_DIR}/${FPK_NAME}" | cut -f1))"
