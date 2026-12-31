@@ -6,14 +6,14 @@ import { watchVisibleRefresh } from '../visibility'
 import './ai-health.css'
 
 type Item = { id:string; state:string; at:number; ms?:number; code?:number; count?:number; route?:string; expiry?:number; failures?:number }
-type Report = { manual:Item[] | null; scheduled:Item[] }
-const names:Record<string,string> = {
+export type Report = { manual:Item[] | null; scheduled:Item[] }
+export const names:Record<string,string> = {
   gateway:'网关与内核', lan:'TUN 与两级 DNS', ipv4:'IPv4 转发', adblock:'广告拦截规则与规则集', providers:'内核订阅与规则集',
   settings:'订阅分发监控', tunnel:'Cloudflare Tunnel', certificate:'公网证书', local:'本地 Sub-Store', config:'主配置',
   compare:'与本地比对', provider:'内核更新', iphone:'iPhone', mac:'Mac', baidu:'百度', bilibili:'哔哩哔哩', google:'Google', github:'GitHub',
   ai:'AI 近期样本', backup:'同地区备用', chatgpt:'ChatGPT', openai:'OpenAI', claude:'Claude', anthropic:'Anthropic', antigravity:'Antigravity',
 }
-const states:Record<string,string> = {
+export const states:Record<string,string> = {
   ok:'正常', unknown:'证据不足', disabled:'未配置', invalid_config:'配置或权限异常', invalid_link:'本地分享地址不匹配',
   inactive:'网关未运行', core:'内核异常', dns_core:'内核 DNS 无响应', dns_front:'前端 DNS 无响应', tun_missing:'TUN 未就绪', off:'未开启',
   missing:'未找到有效拦截配置', stale:'更新超时或节点为空', unavailable:'暂不可用', disconnected:'隧道无可用连接',

@@ -420,6 +420,8 @@ func (s *Server) routes(auth func(http.Handler) http.Handler, local bool) http.H
 		mux.Handle("POST /api/v1/bark/test", auth(http.HandlerFunc(s.handleBark)))
 		mux.Handle("POST /api/v1/ai-health/probe", auth(http.HandlerFunc(s.handleAITools)))
 		mux.Handle("PUT /api/v1/ai-health/policy", auth(http.HandlerFunc(s.handleAIPolicy)))
+		mux.Handle("GET /api/v1/dashboard", auth(http.HandlerFunc(s.handleDashboard)))
+		mux.Handle("POST /api/v1/route-lookup", auth(http.HandlerFunc(s.handleRouteLookup)))
 		mux.Handle("GET /api/v1/checkup", auth(http.HandlerFunc(s.handleCheckup)))
 		mux.Handle("POST /api/v1/checkup/tests", auth(http.HandlerFunc(s.handleCheckup)))
 		mux.Handle("GET /api/v1/ai-health", auth(http.HandlerFunc(s.handleAIHealth)))

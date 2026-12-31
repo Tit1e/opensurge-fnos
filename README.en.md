@@ -19,7 +19,7 @@
 > **v0.3.6 Verdilion** (device workbench, connections page, policy workspace,
 > Tailscale outbound, source snapshot export). Delivery:
 >
-> - Docker image `ghcr.io/tit1e/opensurge-fnos:v0.4.2` (`linux/amd64` + `linux/arm64`)
+> - Docker image `ghcr.io/tit1e/opensurge-fnos:v0.4.3` (`linux/amd64` + `linux/arm64`)
 > - Optional **fnOS App Center `.fpk`** package (recommended for end users)
 >
 > | Audience | Doc |
@@ -96,6 +96,10 @@ The repository is also designed as an
 project knowledge is versioned beside the code, risky network behavior has
 executable proof gates, and virtual-lab plus real-device evidence is fed back
 into the next engineering loop.
+
+### Home network and domain routing (fnOS v0.4.3)
+
+The NAS dashboard brings together gateway activity, device traffic, subscriptions, AI health, resource use and notifications. Compare domain-only TUN TCP 443 predictions against live connections. Predictions do not resolve or visit the target or increment ad hits. Device, process, IP and connection timing may affect routing. Hit counts reset on rule reload. Container metrics require cgroup v2 and 100% CPU represents one core.
 
 ### Network checkup and subscription delivery (fnOS v0.4.2)
 

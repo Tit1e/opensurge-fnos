@@ -10,8 +10,8 @@ type Sample = { at: number; status: string; http?: number; tunnel_ms?: number; t
 type Report = { progress?:number;daily?:Period[];hourly?:Period[]; id: string; group: string; host: string; latest?: Sample; count: number; reachable: number; failures: number; history?: Sample[] }
 type Mode = { current?:string;members?:string[]; selected: string; options: string[] | null; active: boolean; region?: string }
 type Switch = { baseline?:number;candidate_ms?:number;score?:number; at: number; service: string; target: string; reason: string; region: string; from: string; to?: string; state: string }
-type Response = { policy?:Policy;ranking?:Record<string,Rank[]>; switch_blocked?: boolean; modes?: Record<string, Mode>; switches?: Switch[]; targets: Report[]; enabled: Record<string, boolean>; busy: boolean; warning: string }
-const labels: Record<string, string> = {
+export type Response = { policy?:Policy;ranking?:Record<string,Rank[]>; switch_blocked?: boolean; modes?: Record<string, Mode>; switches?: Switch[]; targets: Report[]; enabled: Record<string, boolean>; busy: boolean; warning: string }
+export const labels: Record<string, string> = {
   slow:'持续慢响应', pending: '待核实', switched: '切换成功', rolled_back: '验证失败，已回退', unconfirmed: '切换结果待核实', no_candidate: '无可用备用节点',
   ok: '入口正常', auth_required: '可达 · 需要认证', edge_only: '仅确认入口可达', challenge: '人机验证', forbidden: '访问被拒绝',
   region: '地区限制', limited: '请求受限', server_error: '服务端异常', redirect: '入口重定向', unexpected: '非预期响应',

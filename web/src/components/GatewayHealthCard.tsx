@@ -3,7 +3,7 @@ import type { Overview } from '../types'
 import { StatusDot } from './Common'
 import { t } from '../i18n'
 
-export function GatewayHealthCard({ overview }: { overview: Overview | null }) {
+export function GatewayHealthCard({ overview, nas }: { overview: Overview | null; nas?: boolean }) {
   const status = overview?.status
   const state = gatewayDisplayState(overview?.presentation, status?.gateway, status?.runtime_state)
   const detail = gatewayStatusDetail(overview?.presentation)
@@ -24,7 +24,7 @@ export function GatewayHealthCard({ overview }: { overview: Overview | null }) {
       <ServiceState label={status?.dhcp_enabled === false ? 'DNS' : 'DHCP / DNS'} state={status?.dhcp} />
       <ServiceState label="mihomo" state={status?.mihomo} />
       <ServiceState label={status?.tun_interface ? `TUN · ${status.tun_interface}` : 'TUN'} state={status?.tun} />
-      <ServiceState label="PF Anchor" state={status?.pf_anchor} />
+      {nas ? <ServiceState label={t('IPv4 转发')} state={status?.forwarding==='enabled'?'ready':status?.forwarding} value={t(status?.forwarding==='enabled'?'已开启':status?.forwarding==='disabled'?'未开启':'证据不足')} /> : <ServiceState label="PF Anchor" state={status?.pf_anchor} />}
       <ServiceState label={t('IPv4 接管')} state={takeoverState(status?.ipv4_takeover)} value={takeoverValue(status?.ipv4_takeover)} />
       <ServiceState label={t('IPv6 接管')} state={takeoverState(status?.ipv6_takeover)} value={takeoverValue(status?.ipv6_takeover)} />
     </div>

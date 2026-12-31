@@ -13,6 +13,7 @@ import (
 	"github.com/metacubex/http"
 	"github.com/metacubex/mihomo/adapter/outboundgroup"
 	C "github.com/metacubex/mihomo/constant"
+	"github.com/metacubex/mihomo/tunnel"
 )
 
 // URLTest 会改写节点的全局健康和延迟历史。这里直接用指定成员拨号，
@@ -91,4 +92,14 @@ func probeAIEndpoint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	render.JSON(w, r, render.M{"code": resp.StatusCode, "ms": elapsed, "challenge": resp.Header.Get("cf-mitigated") == "challenge"})
+}
+
+func previewDomain(w http.ResponseWriter, r *http.Request) {
+	peer, err := netip.ParseAddrPort(r.RemoteAddr)
+	var in struct{ Host string }
+	if err != nil || !peer.Addr().IsLoopback() || render.DecodeJSON(io.LimitReader(r.Body, 1024), &in) != nil || len(in.Host) == 0 || len(in.Host) > 253 {
+		w.WriteHeader(400)
+		return
+	}
+	render.JSON(w, r, tunnel.PreviewDomain(in.Host))
 }

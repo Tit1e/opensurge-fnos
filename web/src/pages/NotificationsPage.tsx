@@ -6,9 +6,9 @@ import { watchVisibleRefresh } from '../visibility'
 import './ai-health.css'
 
 type Settings = Record<'enabled' | 'subscriptions' | 'network' | 'ai', boolean>
-type Snapshot = { paired: boolean; settings: Settings; events: { at: number; status: string; body: string }[] }
+export type Snapshot = { paired: boolean; settings: Settings; events: { at: number; status: string; body: string }[] }
 const categories = { enabled: '启用 Bark 推送', subscriptions: '订阅更新异常与恢复', ai: 'AI 切换、回退与无可用备用节点', network: '网络自愈、备份与恢复' } as const
-const status: Record<string, string> = { pending: '排队或重试中', accepted: 'Bark 已接受', failed: '发送失败', cancelled: '已取消' }
+export const status: Record<string, string> = { pending: '排队或重试中', accepted: 'Bark 已接受', failed: '发送失败', cancelled: '已取消' }
 
 export function NotificationsPage() {
   const [data, setData] = useState<Snapshot>()

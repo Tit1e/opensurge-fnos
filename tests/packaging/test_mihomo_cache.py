@@ -48,6 +48,8 @@ else:
     with open(os.environ['CALLS'], 'a') as log:
         log.write(('dependency-test' if dependency_test else args[0]) + '\n')
     assert pathlib.Path('source.txt').read_text() == 'providers\n'
+    assert pathlib.Path('fixture.txt').read_text() == 'preview\n'
+    assert pathlib.Path('tunnel/preview.go').exists()
     if dependency_test:
         assert args[args.index('-run') + 1] == '^TestOpenSurgePacketValidation'
         sys.exit(int(os.environ.get('FAIL_DEPENDENCY_TEST', '0')))
@@ -83,6 +85,9 @@ class MihomoCache(unittest.TestCase):
         self.provider_patch = patchdir / '0003-group-member-providers.patch'
         self.provider_patch.write_text('--- a/source.txt\n+++ b/source.txt\n@@ -1 +1 @@\n-after\n+providers\n')
         (patchdir / '0004-ai-probe.patch').write_text('--- a/fixture.txt\n+++ b/fixture.txt\n@@ -1 +1 @@\n-before\n+probe\n')
+        (patchdir / '0005-route-preview.patch').write_text('--- a/fixture.txt\n+++ b/fixture.txt\n@@ -1 +1 @@\n-probe\n+preview\n')
+        (patchdir / 'overlay/tunnel').mkdir()
+        (patchdir / 'overlay/tunnel/preview.go').write_text('// fixture\n')
         (patchdir / 'overlay/ai_probe.go').write_text('// fixture\n')
         self.dependency_patch = patchdir / '0002-sing-tun-validate-packet-input.patch'
         self.dependency_patch.write_text('--- a/source.txt\n+++ b/source.txt\n@@ -1 +1 @@\n-before\n+validated\n')
@@ -97,6 +102,7 @@ class MihomoCache(unittest.TestCase):
         (self.source / 'go.sum').write_text('github.com/metacubex/sing-tun v0.4.30 h1:fixture\n')
         self.archive = self.root / 'source.tar.gz'
         (self.source / 'hub/route').mkdir(parents=True)
+        (self.source / 'tunnel').mkdir()
         (self.source / 'fixture.txt').write_text('before\n')
         self.pin_archive(PIN)
         self.go = self.root / 'go'

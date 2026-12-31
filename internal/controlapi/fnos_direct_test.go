@@ -69,6 +69,7 @@ func TestNASDirectLAN(t *testing.T) {
 		}
 		return w
 	}
+	check("/api/v1/dashboard", client, host, host, "", "", 401)
 	check("/api/v1/checkup", client, host, host, "", "", 401)
 	check(prefs, client, host, host, "", "", 401)
 	for _, bad := range []string{"invalid", "0.0.0.0/0", "192.168.0.0/16", "192.168.4.0/24", "192.168.3.1/24"} {

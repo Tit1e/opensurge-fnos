@@ -1,0 +1,6 @@
+--- a/hub/route/rules.go
++++ b/hub/route/rules.go
+@@ -16 +16,2 @@
+-	r.Get("/", getRules)
++	r.Get("/", getRules)
++	r.Post("/preview", previewDomain)

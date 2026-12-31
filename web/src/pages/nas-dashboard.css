@@ -1,0 +1,395 @@
+.nd {
+  --edge: #294138;
+  --dim: #a0b7ad;
+  --accent: #98edc5;
+  --warn: #ffce88;
+  --paper: #0d1b17;
+  --soft: #142a22;
+  --download: #338ced;
+  --upload: #e76624;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+html[data-theme='light'] .nd {
+  --edge: #d4e3dd;
+  --dim: #506c60;
+  --accent: #176044;
+  --warn: #975301;
+  --paper: #fff;
+  --soft: #edf6f1;
+  --download: #257de0;
+  --upload: #f47230;
+}
+.nd header,
+.nd footer,
+.nd-row,
+.nd-actions,
+.nd-summary,
+.nd-rates,
+.nd-lookup form {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.nd h1 {
+  font-size: clamp(25px, 3vw, 34px);
+  margin: 5px 0 0;
+  letter-spacing: -0.035em;
+}
+.nd h2 {
+  font-size: 17px;
+  margin: 0;
+}
+.nd small,
+.nd p,
+.nd summary {
+  display: block;
+  color: var(--dim);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.nd-head small {
+  color: var(--accent);
+  font-weight: 700;
+  letter-spacing: 0.16em;
+}
+.nd summary {
+  cursor: pointer;
+  display: list-item;
+}
+.nd summary:hover {
+  color: var(--accent);
+}
+.nd .section:not(.traffic-section),
+.nd-gateway {
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  padding: 20px 22px;
+  border-radius: 18px;
+  min-width: 0;
+  margin: 0;
+}
+.nd-grid,
+.nd-paths {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.nd-grid > * {
+  min-width: 0;
+}
+.nd-gateway {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.nd .gateway-health-card {
+  padding: 0;
+  box-shadow: none;
+  border: none;
+  background: none;
+  min-height: 0;
+  display: block;
+}
+.nd .gateway-service-strip {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px 8px;
+}
+.nd .gateway-health-main {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.nd .gateway-health-identity {
+  min-width: 0;
+}
+.nd .gateway-health-main .orb {
+  width: 46px;
+  height: 46px;
+  flex-shrink: 0;
+}
+.nd .gateway-health-main h2 {
+  font-size: 23px;
+}
+.nd .gateway-health-main p {
+  margin: 2px 0;
+}
+.nd .gateway-health-meta {
+  flex: 1;
+  min-width: 170px;
+}
+.nd .gateway-service-state small {
+  font-size: 11px;
+}
+.nd .gateway-meta small {
+  letter-spacing: 0;
+  font-size: 11px;
+}
+.nd button:not(.primary):not(.device-traffic-row):not(.traffic-view-connections button) {
+  background: transparent;
+  border: 0;
+  color: var(--accent);
+  padding: 6px 0;
+  font: inherit;
+  text-align: left;
+}
+.nd .nd-actions {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.nd .nd-actions button:not(.primary),
+.nd .nd-head button:not(.primary) {
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  padding: 9px 14px;
+  border-radius: 10px;
+  color: inherit;
+}
+.nd button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.nd button:enabled:hover {
+  filter: brightness(1.15);
+  text-decoration: underline;
+}
+.nd header button {
+  font-size: 13px !important;
+}
+.nd .nd-alert:not(.primary) {
+  color: var(--warn);
+  background: var(--soft);
+  padding: 12px;
+  border-radius: 10px;
+}
+.nd-summary {
+  margin-top: 18px;
+  padding-top: 13px;
+  border-top: 1px solid var(--edge);
+  color: var(--dim);
+  font-size: 12px;
+}
+.nd .nd-summary button:not(.primary) {
+  color: inherit;
+}
+.nd-summary b,
+.nd-rates strong {
+  display: block;
+  font-size: 19px;
+  color: var(--accent);
+  margin-top: 4px;
+}
+.nd-summary b {
+  white-space: nowrap;
+}
+.nd-row {
+  border-top: 1px solid var(--edge);
+  padding: 14px 0;
+  line-height: 1.55;
+}
+.nd-row:last-child {
+  padding-bottom: 0;
+}
+.nd-row > :last-child {
+  text-align: right;
+  flex-shrink: 0;
+  max-width: 53%;
+}
+.nd-row small {
+  margin-top: 3px;
+}
+.nd header + .nd-row {
+  margin-top: 10px;
+}
+.nd-good {
+  color: var(--accent);
+}
+.nd-warn {
+  color: var(--warn);
+}
+.nd-row b + span {
+  margin-left: 6px;
+  font-size: 12px;
+}
+.nd-lookup form {
+  flex-wrap: wrap;
+}
+.nd-lookup input {
+  min-width: 0;
+  flex: 1;
+  background: var(--soft);
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  padding: 11px 14px;
+  color: inherit;
+  font-size: 16px;
+}
+.nd-lookup h2 {
+  margin-right: 12px;
+}
+.nd-paths > div {
+  padding: 15px;
+  border-radius: 12px;
+  background: var(--soft);
+}
+.nd-evidence {
+  margin-top: 10px;
+  line-height: 1.8;
+}
+.nd-evidence + .nd-evidence {
+  padding-top: 10px;
+  border-top: 1px solid var(--edge);
+}
+.nd-rates {
+  margin: 16px 0 25px;
+  justify-content: flex-start;
+  gap: 10%;
+}
+.nd-rates strong {
+  color: inherit;
+  font-size: clamp(17px, 2vw, 26px);
+  white-space: nowrap;
+}
+.nd-rates i {
+  display: inline-block;
+  vertical-align: middle;
+  width: 18px;
+  border-top: 3px solid var(--download);
+  margin-right: 7px;
+}
+.nd-rates i.upload {
+  border-top: 3px dashed var(--upload);
+}
+.nd-plot {
+  position: relative;
+  height: 112px;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+.nd-plot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.nd-plot small {
+  position: absolute;
+  top: -19px;
+  left: 0;
+  font-size: 11px;
+}
+.nd-plot small + small {
+  top: auto;
+  bottom: 2px;
+}
+.nd-cursor {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--dim);
+  pointer-events: none;
+}
+.nd-cursor output {
+  position: absolute;
+  top: 4px;
+  white-space: nowrap;
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  padding: 8px 12px;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.nd footer {
+  margin: 7px 0;
+}
+.nd details > div {
+  max-height: 180px;
+  overflow: auto;
+}
+.nd table {
+  width: 100%;
+  font-size: 12px;
+  text-align: right;
+}
+.nd td,
+.nd th {
+  padding: 5px;
+}
+.nd-pulse {
+  align-self: stretch;
+}
+@media (max-width: 1120px) {
+  .nd-grid,
+  .nd-paths {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 640px) {
+  .nd,
+  .nd-grid {
+    gap: 12px;
+  }
+  .nd .section:not(.traffic-section),
+  .nd-gateway {
+    padding: 16px;
+  }
+  .nd-lookup h2 {
+    width: 100%;
+  }
+  .nd .nd-actions button:not(.primary),
+  .nd .nd-head button:not(.primary),
+  .nd button.primary {
+    padding: 9px 11px;
+    font-size: 13px;
+    min-height: 42px;
+  }
+  .nd-row {
+    gap: 6px;
+    font-size: 13px;
+  }
+  .nd-row small {
+    font-size: 11px;
+  }
+  .nd-summary {
+    gap: 5px;
+  }
+  .nd-summary b {
+    font-size: 15px;
+  }
+  .nd .gateway-health-main {
+    flex-direction: row;
+  }
+  .nd .gateway-service-strip {
+    gap: 11px 4px;
+  }
+  .nd .gateway-service-state strong {
+    font-size: 11px;
+  }
+  .nd-head small {
+    font-size: 10px;
+  }
+  .nd .nd-row > :last-child {
+    max-width: 45%;
+  }
+  .nd-rates {
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .nd-lookup form {
+    gap: 8px;
+  }
+}
+@media (forced-colors: active) {
+  .nd-plot path {
+    stroke: CanvasText;
+  }
+  .nd-rates i {
+    border-color: CanvasText;
+  }
+}

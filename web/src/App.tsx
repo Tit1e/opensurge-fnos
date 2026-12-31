@@ -14,6 +14,7 @@ import { OperationNotifications, type OperationNotification, type OperationNotif
 import { OperationProgress } from './components/OperationProgress'
 import { LanguageSelector } from './components/LanguageSelector'
 import { RecoveryBanner, StatusDot } from './components/Common'
+import { NASDashboard } from './pages/NASDashboard'
 import { DashboardPage } from './pages/DashboardPage'
 import { ConnectionsPage } from './pages/ConnectionsPage'
 import { initialConnectionsView, type ConnectionsViewState } from './connections'
@@ -323,7 +324,8 @@ export function App() {
         {error && <div className="error-banner" role="alert"><span>!</span><p>{error}</p><button onClick={() => void refresh()}>{t('重试')}</button></div>}
         <DeviceTrafficProvider gateway={overview?.status.gateway}>
           <PageErrorBoundary key={page}>
-            {page === 'dashboard' && <DashboardPage overview={overview} onOpenConnections={openConnections} onOpenNetwork={action => go('network', action === 'cleanup' ? 'control' : action === 'stop' ? 'bottom' : 'none')} />}
+            {page === 'dashboard' && isNASBrowser() && <NASDashboard overview={overview} go={go} refresh={refresh} onOpenConnections={openConnections} />}
+            {page === 'dashboard' && !isNASBrowser() && <DashboardPage overview={overview} onOpenConnections={openConnections} onOpenNetwork={action => go('network', action === 'cleanup' ? 'control' : action === 'stop' ? 'bottom' : 'none')} />}
             {page === 'network' && <NetworkPage overview={overview} onChanged={refresh} onNavigate={() => go('devices')} onNotify={notify} onOpenCustomDNS={() => {
               if (!go('sources')) return
               history.replaceState({ fromNetwork: true }, '', '/sources#custom-dns')

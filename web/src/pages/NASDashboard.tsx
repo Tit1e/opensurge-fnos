@@ -1,0 +1,445 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { api, request } from '../api'
+import { DeviceTrafficPanel } from '../components/DeviceTrafficPanel'
+import { GatewayHealthCard } from '../components/GatewayHealthCard'
+import { useDeviceTraffic } from '../hooks/useDeviceTraffic'
+import { t } from '../i18n'
+import { formatBytes } from '../trafficFormat'
+import type { Overview } from '../types'
+import { watchVisibleRefresh } from '../visibility'
+import { labels, type Response as AI } from './AIHealthPage'
+import { names, states, type Report } from './CheckupPage'
+import { status, type Snapshot as Bark } from './NotificationsPage'
+import { DomainLookup } from './DomainLookup'
+import { NetworkPulse } from './NetworkPulse'
+import './nas-dashboard.css'
+
+type Stats = {
+  at: number
+  cpu_us: number | null
+  memory: number | null
+  started?: number
+  ad?: { hits: number; disabled: boolean }
+  cpu?: number
+}
+type Info = { ai?: AI; report?: Report; bark?: Bark; stats?: Stats }
+type Area =
+  | 'network'
+  | 'checkup'
+  | 'ai-health'
+  | 'policies'
+  | 'diagnostics'
+  | 'notifications'
+  | 'backups'
+  | 'connectivity'
+  | 'devices'
+type Props = {
+  overview: Overview | null
+  go: (page: Area, target?: 'control' | 'bottom') => void
+  refresh: () => Promise<void>
+  onOpenConnections: (owner?: string) => void
+}
+const when = (at?: number) => (at ? new Date(at * 1000).toLocaleString() : '—')
+const age = (at: number) => Date.now() / 1000 - at
+const duration = (sec: number) => `${Math.floor(sec / 3600)} h ${Math.floor((sec % 3600) / 60)} min`
+const value = <T,>(r: PromiseSettledResult<T>) => (r.status === 'fulfilled' ? r.value : undefined)
+const recoveryLabels: Record<string, string> = {
+  idle: '空闲',
+  recovering: '恢复中',
+  observing: '观察中',
+  failed: '恢复失败',
+  paused: '已暂停',
+  healthy: '正常',
+  process_missing: '内核异常',
+  controller_refused: '控制器拒绝连接',
+}
+const actions = {
+  check: '一键体检',
+  ai: '检查 AI',
+  nodes: '检测全部节点',
+  feeds: '刷新全部订阅',
+  backup: '立即备份',
+}
+type Action = keyof typeof actions
+
+function ServiceRows({ ai }: { ai?: AI }) {
+  if (!ai) return <p>{t('暂不可用')}</p>
+  return (
+    <>
+      {['GPT', 'Claude', 'Antigravity'].map((group) => {
+        const mode = ai.modes?.[group]
+        const rank = ai.ranking?.[group]?.find((x) => x.id === mode?.current)
+        const targets = ai.targets.filter((x) => x.group === group)
+        const latest =
+          targets.find(
+            (x) =>
+              x.latest &&
+              !['ok', 'auth_required', 'edge_only', 'challenge'].includes(x.latest.status) &&
+              age(x.latest.at) < 180,
+          ) ?? targets[0]
+        const sample = latest?.latest
+        const fresh = sample && age(sample.at) < 180 && ai.enabled[group]
+        const periods = latest?.hourly ?? []
+        const total = periods.reduce((sum, p) => sum + p.total, 0)
+        const ok = periods.reduce((sum, p) => sum + p.ok, 0)
+        const good = fresh && ['ok', 'auth_required', 'edge_only'].includes(sample.status)
+        return (
+          <div key={group} className="nd-row">
+            <div>
+              <b>{group}</b>{' '}
+              <span className={good ? 'nd-good' : fresh ? 'nd-warn' : ''}>
+                {fresh
+                  ? t(labels[sample.status] ?? sample.status)
+                  : t(ai.enabled[group] ? '暂无近期样本' : '未开启')}
+              </span>
+              <small>
+                {rank?.name || mode?.selected || '—'} {rank && ` · ${rank.provider} · ${rank.score}/100`}
+              </small>
+              <small>
+                {latest?.host} · {when(sample?.at)}
+              </small>
+            </div>
+            <div>
+              <b>{fresh && sample.first_ms ? `${sample.first_ms} ms` : '—'}</b>
+              <small>24 h · {total ? `${Math.round((100 * ok) / total)}%` : '—'}</small>
+            </div>
+          </div>
+        )
+      })}
+    </>
+  )
+}
+
+function Delivery({ report }: { report?: Report }) {
+  if (!report?.scheduled.length) return <p>{t('等待采样')}</p>
+  const rows = report.scheduled
+  return (
+    <>
+      {['settings', 'tunnel', 'local', 'iphone', 'mac', 'certificate'].map((k) => {
+        const items = rows.filter((x) => x.id.split('.')[0] === k)
+        if (!items.length) return null
+        const issue =
+          items.find((x) => !['ok', 'unknown'].includes(x.state)) ?? items.find((x) => x.state === 'unknown')
+        const stale = items.some(
+          (x) =>
+            age(x.at) >
+            (x.id.includes('.compare.')
+              ? 1920
+              : x.id.endsWith('.config') || x.id === 'certificate'
+                ? 420
+                : ['tunnel', 'local'].includes(k)
+                  ? 150
+                  : 720),
+        )
+        const detail = issue
+          ? [
+              issue.id
+                .split('.')
+                .slice(1)
+                .map((v) => t(names[v] ?? v))
+                .join(' · '),
+              issue.code && `HTTP ${issue.code}`,
+            ]
+              .filter(Boolean)
+              .join(' · ')
+          : k === 'certificate' && items[0].expiry
+            ? `${t('到期时间')} ${new Date(items[0].expiry * 1000).toLocaleDateString()}`
+            : k === 'tunnel'
+              ? `${items[0].count ?? 0} ${t('条连接')}`
+              : `${items.length} ${t('项检查')}`
+        return (
+          <div key={k} className="nd-row">
+            <div>
+              <b>{t(names[k])}</b>
+              <small>{detail}</small>
+            </div>
+            <div>
+              <b className={issue || stale ? 'nd-warn' : 'nd-good'}>
+                {issue ? t(states[issue.state] ?? issue.state) : stale ? t('采样已过期') : t('正常')}
+              </b>
+              <small>{when(issue?.at ?? Math.min(...items.map((x) => x.at)))}</small>
+            </div>
+          </div>
+        )
+      })}
+    </>
+  )
+}
+
+export function NASDashboard({ overview, go, refresh, onOpenConnections }: Props) {
+  const { traffic, history, error } = useDeviceTraffic()
+  const [info, setInfo] = useState<Info>({})
+  const [busy, setBusy] = useState<Action>()
+  const [feedback, setFeedback] = useState('')
+  const serial = useRef(0)
+  const mounted = useRef(false)
+  const load = useCallback(async () => {
+    const id = ++serial.current
+    const [ai, report, bark, resources] = await Promise.allSettled([
+      request<AI>('/api/v1/ai-health'),
+      request<Report>('/api/v1/checkup'),
+      request<Bark>('/api/v1/bark'),
+      request<Stats>('/api/v1/dashboard'),
+    ])
+    if (id !== serial.current) return
+    setInfo((old) => {
+      const prev = old.stats,
+        next = value(resources)
+      const cpu =
+        prev &&
+        next &&
+        prev.cpu_us != null &&
+        next.cpu_us != null &&
+        next.at > prev.at &&
+        next.cpu_us >= prev.cpu_us
+          ? (next.cpu_us - prev.cpu_us) / (next.at - prev.at) / 10
+          : undefined
+      return { ai: value(ai), report: value(report), bark: value(bark), stats: next && { ...next, cpu } }
+    })
+  }, [])
+  useEffect(() => {
+    mounted.current = true
+    const stop = watchVisibleRefresh(load, 15000)
+    return () => {
+      mounted.current = false
+      serial.current++
+      stop()
+    }
+  }, [load])
+  const { stats, ai, report, bark } = info
+  const feeds = overview?.providers.proxy_providers.filter((p) => p.vehicle_type.toUpperCase() === 'HTTP') ?? []
+  const st = overview?.status,
+    recovery = overview?.mihomo_recovery
+  const running = st?.gateway === 'running' || st?.gateway === 'degraded'
+  const active = running && traffic && !traffic.connection_error && !error ? traffic : null
+  const ad = overview?.providers.rule_providers.find((x) => x.name === 'global-adblock')
+  const bad = report?.scheduled.filter((x) => !['ok', 'disabled'].includes(x.state)) ?? []
+  async function run(key: Action) {
+    if (busy) return
+    setBusy(key)
+    setFeedback('')
+    try {
+      let message = t('操作完成')
+      const post = { method: 'POST', body: '{}' }
+      if (key === 'check') {
+        await request('/api/v1/checkup/tests', post)
+        if (mounted.current) go('checkup')
+        return
+      }
+      if (key === 'backup') {
+        await request('/api/v1/backups', post)
+        message = t('已保存')
+      }
+      if (key === 'ai') {
+        await request('/api/v1/ai-health/tests', post)
+        message = t('AI 检查完成')
+      }
+      if (key === 'feeds') {
+        const results = await Promise.allSettled(feeds.map((p) => api.refreshProvider(p.name)))
+        message = `${t('订阅刷新成功')} ${results.filter((x) => x.status === 'fulfilled').length}/${feeds.length}`
+      }
+      if (key === 'nodes') {
+        const list = (await api.proxyHealth()).proxies
+          .filter((n) => n.probeable && !n.role && !n.selected)
+          .map((n) => n.probe_id || n.name)
+        if (!list.length) throw Error()
+        let ok = 0
+        for (let i = 0; i < list.length; i += 128) {
+          const r = await api.testProxyHealth(list.slice(i, i + 128))
+          ok += r.results.filter((x) => x.status === 'reachable').length
+        }
+        message = `${t('节点可达')} ${ok}/${list.length}`
+      }
+      if (mounted.current) {
+        setFeedback(message)
+        await Promise.all([refresh(), load()])
+      }
+    } catch (e) {
+      setFeedback(
+        (e as { code?: string }).code === 'busy'
+          ? t('正在巡检或操作过于频繁，请稍后再试。')
+          : t('操作未完成，请稍后重试。'),
+      )
+    } finally {
+      setBusy(undefined)
+    }
+  }
+  const heading = (name: string, page: Area) => (
+    <header>
+      <h2>{t(name)}</h2>
+      <button onClick={() => go(page)}>{t('查看详情')} ↗</button>
+    </header>
+  )
+  return (
+    <div className="nd">
+      <header className="nd-head">
+        <div>
+          <small>OPENSURGE / FNOS</small>
+          <h1>{t('家庭网络总览')}</h1>
+        </div>
+        <button
+          disabled={!st || (!running && st.gateway !== 'stopped' && st.runtime_state !== 'interrupted')}
+          onClick={() =>
+            go('network', st?.runtime_state === 'interrupted' ? 'control' : running ? 'bottom' : undefined)
+          }
+        >
+          {t(st?.runtime_state === 'interrupted' ? '安全清理旧状态' : running ? '停止网关' : '启动网关')}
+        </button>
+      </header>
+      {overview?.warnings.map((x) => (
+        <div className="notice warn" key={x}>
+          {x}
+        </div>
+      ))}
+      {!!bad.length && (
+        <button className="nd-alert" onClick={() => go('checkup')}>
+          {t('订阅巡检需关注')} ·{' '}
+          {bad
+            .map((x) =>
+              x.id
+                .split('.')
+                .map((k) => t(names[k] ?? k))
+                .join(' · '),
+            )
+            .join(' / ')}{' '}
+          →
+        </button>
+      )}
+      <div className="nd-actions">
+        {(Object.keys(actions) as Action[]).map((key) => (
+          <button
+            className={key === 'check' ? 'primary' : ''}
+            key={key}
+            disabled={
+              !!busy || (!running && key !== 'backup' && key !== 'check') || (key === 'feeds' && !feeds.length)
+            }
+            onClick={() => void run(key)}
+          >
+            {t(actions[key])}
+            {busy === key ? ' …' : ''}
+          </button>
+        ))}
+      </div>
+      {feedback && <div role="status">{feedback}</div>}
+      <div className="nd-grid">
+        <div className="nd-gateway">
+          <GatewayHealthCard overview={overview} nas />
+          <div className="nd-summary">
+            <button onClick={() => go('devices')}>
+              {t('在线设备')}
+              <b>{active?.devices.filter((x) => x.online).length ?? '—'}</b>
+            </button>
+            <button onClick={() => onOpenConnections()}>
+              {t('活跃连接')}
+              <b>
+                {active
+                  ? active.totals.active_connections +
+                    active.gateway_local.active_connections +
+                    active.unclassified_connections
+                  : '—'}
+              </b>
+            </button>
+            <span>
+              {t('网关运行时间')}
+              <b>{running && stats?.started ? duration(Math.max(0, stats.at / 1000 - stats.started)) : '—'}</b>
+            </span>
+          </div>
+        </div>
+        <NetworkPulse history={history} available={!!active} />
+      </div>
+      <DomainLookup />
+      <div className="nd-grid">
+        <section className="section">
+          {heading('AI 服务', 'ai-health')}
+          <ServiceRows ai={ai} />
+        </section>
+        <section className="section">
+          {heading('订阅与节点', 'diagnostics')}
+          {feeds.map((p) => (
+            <div className="nd-row" key={p.name}>
+              <div>
+                <b>{p.name}</b>
+                <small>{p.updated_at ? new Date(p.updated_at).toLocaleString() : '—'}</small>
+              </div>
+              <div>
+                <b>
+                  {p.proxies.filter((n) => n.alive).length} / {p.proxy_count}
+                </b>
+                <small>{t('可用节点')}</small>
+              </div>
+            </div>
+          ))}
+          {!feeds.length && <p>{t('暂无订阅数据')}</p>}
+          <div className="nd-row">
+            <div>
+              <b>{t('广告过滤')}</b>
+              <small>{ad ? `${ad.rule_count} ${t('条规则')}` : '—'}</small>
+            </div>
+            <div>
+              <b>{stats?.ad?.disabled ? t('未开启') : (stats?.ad?.hits ?? '—')}</b>
+              <small>{t('本轮规则命中')}</small>
+            </div>
+          </div>
+          <button onClick={() => go('policies')}>{t('节点与策略')} →</button>
+        </section>
+      </div>
+      <div className="nd-grid">
+        <section className="section">
+          {heading('订阅分发定时巡检', 'checkup')}
+          <Delivery report={report} />
+        </section>
+        <section className="section">
+          {heading('网关与资源', 'connectivity')}
+          <div className="nd-row">
+            <b>{t('本地巡检')}</b>
+            <span>
+              {t(recoveryLabels[recovery?.local ?? ''] ?? recovery?.local ?? '—')} ·{' '}
+              {t(recoveryLabels[recovery?.state ?? ''] ?? '—')}
+            </span>
+          </div>
+          <div className="nd-row">
+            <b>{t('最近自愈')}</b>
+            <span>
+              {recovery?.last_attempt
+                ? `${t(states[recovery.last_reason ?? ''] ?? recoveryLabels[recovery.last_reason ?? ''] ?? recovery.last_reason ?? '')} · ${new Date(recovery.last_attempt).toLocaleString()}`
+                : '—'}
+            </span>
+          </div>
+          <div className="nd-row">
+            <b>{t('容器 CPU · 单核基准')}</b>
+            <span>{stats?.cpu != null ? `${stats.cpu.toFixed(1)}%` : '—'}</span>
+          </div>
+          <div className="nd-row">
+            <b>{t('容器内存')}</b>
+            <span>{stats?.memory != null ? formatBytes(stats.memory) : '—'}</span>
+          </div>
+          <div className="nd-row">
+            <b>{t('最近体检')}</b>
+            <span>{when(report?.manual?.[0]?.at)}</span>
+          </div>
+          <button onClick={() => go('backups')}>{t('配置历史')} →</button>
+        </section>
+      </div>
+      <section className="section">
+        {heading('最近通知', 'notifications')}
+        {!bark?.events?.length && <p>{t(!bark ? '暂不可用' : bark.settings.enabled ? '暂无通知' : '未开启')}</p>}
+        {bark?.events?.slice(0, 3).map((e, i) => (
+          <div className="nd-row" key={i}>
+            <div>
+              {e.body}
+              <small>{when(e.at)}</small>
+            </div>
+            <span>{t(status[e.status] ?? e.status)}</span>
+          </div>
+        ))}
+      </section>
+      <DeviceTrafficPanel
+        gateway={st?.gateway}
+        traffic={traffic}
+        history={history}
+        error={error}
+        onOpenConnections={onOpenConnections}
+      />
+    </div>
+  )
+}
