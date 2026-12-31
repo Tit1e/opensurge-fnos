@@ -19,7 +19,7 @@
 > **v0.3.6 Verdilion** (device workbench, connections page, policy workspace,
 > Tailscale outbound, source snapshot export). Delivery:
 >
-> - Docker image `ghcr.io/tit1e/opensurge-fnos:v0.3.6` (`linux/amd64` + `linux/arm64`)
+> - Docker image `ghcr.io/tit1e/opensurge-fnos:v0.3.7` (`linux/amd64` + `linux/arm64`)
 > - Optional **fnOS App Center `.fpk`** package (recommended for end users)
 >
 > | Audience | Doc |
@@ -96,6 +96,10 @@ The repository is also designed as an
 project knowledge is versioned beside the code, risky network behavior has
 executable proof gates, and virtual-lab plus real-device evidence is fed back
 into the next engineering loop.
+
+### AI health (fnOS v0.3.7)
+
+The gateway probes seven public web and API endpoints every 60 seconds through existing routes. Checks are enabled by default and can be paused per group. No credentials, model calls or node changes. The 24-hour HTTP response rate includes challenges and denials; it does not measure model availability. Local records and settings live in `state/store/ai-health`.
 
 ## Capabilities
 
