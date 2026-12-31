@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
+    "build:fnos": "pnpm check:i18n && tsc -b && vite build --mode fnos",
     "build": "pnpm check:i18n && tsc -b && vite build",
     "check:i18n": "node scripts/check-i18n.mjs",
     "test": "vitest run"

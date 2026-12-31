@@ -3,6 +3,7 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_dispatch:
 
 jobs:
   unit:
@@ -34,9 +35,10 @@ jobs:
           node-version: 24
       - run: npm install --global pnpm@11.19.0
       - run: pnpm --dir web install --frozen-lockfile
-      - run: make web-test web-build
+      - run: make web-test fnos-web
 
   desktop:
+    if: github.event_name == 'workflow_dispatch'
     name: Desktop build (${{ matrix.arch }})
     runs-on: macos-15
     strategy:

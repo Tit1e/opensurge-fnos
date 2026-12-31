@@ -4,6 +4,7 @@ import { t } from './i18n'
 // The marker is a per-process capability for Wails' private asset transport.
 // It is never the Control Service credential or browser session cookie.
 function desktopSession(): string | undefined {
+  if (import.meta.env.MODE === 'fnos') return undefined
   return document.querySelector<HTMLMetaElement>('meta[name="opensurge-desktop-session"]')?.content
 }
 

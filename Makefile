@@ -21,21 +21,17 @@ test:
 build:
 	go build -o bin/omg ./cmd/omg
 
-desktop-build:
-	./scripts/build-desktop-app.sh
-
-desktop-production-build: web-build
-	./scripts/build-desktop-app.sh production
-
-desktop-test:
-	cd apps/desktop && MACOSX_DEPLOYMENT_TARGET=13.0 CGO_CFLAGS="$(CGO_CFLAGS) -mmacosx-version-min=13.0" CGO_LDFLAGS="$(CGO_LDFLAGS) -mmacosx-version-min=13.0" go test -race -ldflags '-extldflags=-mmacosx-version-min=13.0' ./internal/...
-
 mihomo-build:
 	./scripts/build-opensurge-mihomo.sh
 
 web-install:
 	cd web && pnpm install
 
+.PHONY: fnos-web
+fnos-web:
+	cd web && pnpm run build:fnos
+
+# 上游桌面构建保留独立输出，避免覆盖 Linux 嵌入资源。
 web-build:
 	cd web && pnpm run build
 
@@ -51,7 +47,7 @@ control-run: control-build
 	./bin/opensurge-control --config examples/config.example.yaml
 
 REPO ?= ghcr.io/tit1e/opensurge-fnos
-VERSION ?= v0.4.5
+VERSION ?= v0.4.6
 IMAGE ?= $(REPO):$(VERSION)
 ARCH ?= arm64
 FPK_DIR := packaging/fnos
@@ -89,23 +85,7 @@ fpk-arm:
 fpk-clean:
 	rm -f $(FPK_DIR)/app.tgz $(FPK_DIR)/*.fpk
 
-menubar-build:
-	./scripts/build-menubar-app.sh
-
-menubar-test:
-	./scripts/check-menubar.sh
-
-gui-build: control-build desktop-production-build
-
-gui-test: test web-test desktop-test
-	./scripts/check-gui-packaging.sh
-
-gui-installer:
-	./scripts/build-gui-installer.sh
-
-gui-notarize:
-	@test -n "$(PKG)" || (echo "usage: make gui-notarize PKG=/path/to/OpenSurge.pkg" >&2; exit 1)
-	./scripts/notarize-gui-installer.sh "$(PKG)"
+include scripts/macos.mk
 
 doctor:
 	go run ./cmd/omg doctor --config examples/config.example.yaml

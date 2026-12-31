@@ -14,6 +14,9 @@ import type { ControlConfig, DevicePolicyDocument, GatewayPlan, GatewayStatus, N
 import { t } from '../i18n'
 import { systemDNSSummary } from '../systemDNS'
 
+// 编译期剔除桌面控件，通用构建仍按会话判断。
+const fnosBuild = import.meta.env.MODE === 'fnos'
+
 const ipv4Pattern = /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)$/
 type NetworkMode = ControlConfig['gateway']['mode']
 
@@ -405,9 +408,9 @@ export function NetworkPage({ overview, onChanged, onNavigate, onNotify, onOpenC
     {loadError && <div className="notice warn" role="alert">{loadError}</div>}
     {config && <>
       <div className="mode-grid">
-        {!isNASBrowser() && <Mode title="局域网 DHCP 接管" badge="自动接管" active={config.gateway.mode === 'same_wifi_dhcp'} expanded={expandedMode === 'same_wifi_dhcp'} controls="network-mode-detail" disabled={!configurationEditable} onSelect={() => toggleMode('same_wifi_dhcp')} description="现有局域网 · 设备自动接入" />}
+        {!fnosBuild && !isNASBrowser() && <Mode title="局域网 DHCP 接管" badge="自动接管" active={config.gateway.mode === 'same_wifi_dhcp'} expanded={expandedMode === 'same_wifi_dhcp'} controls="network-mode-detail" disabled={!configurationEditable} onSelect={() => toggleMode('same_wifi_dhcp')} description="现有局域网 · 设备自动接入" />}
         <Mode title="旁路由模式" badge="部分设备" active={config.gateway.mode === 'same_lan'} expanded={expandedMode === 'same_lan'} controls="network-mode-detail" disabled={!configurationEditable} onSelect={() => toggleMode('same_lan')} description="现有局域网 · 部分设备手动接入" />
-        {!isNASBrowser() && <Mode title="独立下游 LAN" badge="独立网络" active={config.gateway.mode === 'isolated_lan'} expanded={expandedMode === 'isolated_lan'} controls="network-mode-detail" disabled={!configurationEditable} onSelect={() => toggleMode('isolated_lan')} description="独立网络 · 下游设备自动接入" />}
+        {!fnosBuild && !isNASBrowser() && <Mode title="独立下游 LAN" badge="独立网络" active={config.gateway.mode === 'isolated_lan'} expanded={expandedMode === 'isolated_lan'} controls="network-mode-detail" disabled={!configurationEditable} onSelect={() => toggleMode('isolated_lan')} description="独立网络 · 下游设备自动接入" />}
       </div>
       <div className={`mode-detail-shell ${expandedMode ? 'open' : ''}`} id="network-mode-detail" aria-hidden={!expandedMode}>
         <div className="mode-detail-clip"><NetworkModeDetail key={detailMode} mode={detailMode} /></div>
@@ -442,7 +445,7 @@ export function NetworkPage({ overview, onChanged, onNavigate, onNotify, onOpenC
               {supportedPrefixLengths.map(prefixLength => <option key={prefixLength} value={prefixLength}>{`/${prefixLength}（${netmaskForPrefixLength(prefixLength)}）`}</option>)}
             </Select>
           </ConfigField>
-          {!isNASBrowser() && <fieldset className={`dhcp-config-group ${dhcpRuntimeDisabled ? 'runtime-inactive' : ''}`} disabled={dhcpRuntimeDisabled}>
+          {!fnosBuild && !isNASBrowser() && <fieldset className={`dhcp-config-group ${dhcpRuntimeDisabled ? 'runtime-inactive' : ''}`} disabled={dhcpRuntimeDisabled}>
             <legend><strong>{t('DHCP 地址池')}</strong><small>{t(dhcpRuntimeDisabled ? '旁路由模式运行时不使用；当前值仅保留供切换网络模式后复用' : 'dnsmasq 为下游客户端分配 IPv4 时使用')}</small></legend>
             <div className="dhcp-config-grid">
               <ConfigField label="地址池起点" setting="dhcp.range_start" hint="dnsmasq 可以动态租给客户端的第一个 IPv4；必须与 Mac 网关位于同一子网，范围由上面的子网前缀决定。">
@@ -456,7 +459,7 @@ export function NetworkPage({ overview, onChanged, onNavigate, onNotify, onOpenC
               </ConfigField>
             </div>
           </fieldset>}
-          {config.gateway.mode === 'same_wifi_dhcp' && <fieldset className="dhcp-config-group">
+          {!fnosBuild && !isNASBrowser() && config.gateway.mode === 'same_wifi_dhcp' && <fieldset className="dhcp-config-group">
             <legend><strong>{t('直连主路由设备')}</strong><small>{t('仅供设备页“直连主路由”使用；普通接管设备仍获得 Mac 网关和 DNS')}</small></legend>
             <div className="dhcp-config-grid">
               <ConfigField label="主路由网关" setting="dhcp.bypass_gateway" hint="向取消 OpenSurge IPv4 网关接管的设备下发。必须与 Mac 网关处于同一子网，且不能位于 DHCP 地址池中。">
@@ -522,7 +525,7 @@ export function NetworkPage({ overview, onChanged, onNavigate, onNotify, onOpenC
               </div>
             </div>
           </details>
-          {!isNASBrowser() && <ConfigField label="Mac 本机 IPv6 接管" setting="transparent.mac_tun_ipv6" hint="控制本机 TUN 的 IPv6 地址与路由，默认开启。关闭不影响下游 IPv6 接管、DNS AAAA 设置或 macOS 自身的 IPv6；本机将不再通过 TUN 访问 fake IPv6 与 Tailnet IPv6。保存后重新启动网关生效。">
+          {!fnosBuild && !isNASBrowser() && <ConfigField label="Mac 本机 IPv6 接管" setting="transparent.mac_tun_ipv6" hint="控制本机 TUN 的 IPv6 地址与路由，默认开启。关闭不影响下游 IPv6 接管、DNS AAAA 设置或 macOS 自身的 IPv6；本机将不再通过 TUN 访问 fake IPv6 与 Tailnet IPv6。保存后重新启动网关生效。">
             <ConfigSwitch
               label="接管 Mac 本机 IPv6"
               checked={config.transparent.mac_tun_ipv6 ?? true}
@@ -531,7 +534,7 @@ export function NetworkPage({ overview, onChanged, onNavigate, onNotify, onOpenC
               onChange={mac_tun_ipv6 => setConfig({ ...config, transparent: { ...config.transparent, mac_tun_ipv6 } })}
             />
           </ConfigField>}
-          {!isNASBrowser() && <>
+          {!fnosBuild && !isNASBrowser() && <>
           <ConfigField label="Mac 系统 DNS" setting="local_system_dns.enabled" hint="TUN 自动路由就绪后接管 Mac 系统 DNS。停止、回滚或重启代理引擎时按备份恢复，失败时保留备份供重试。主 DNS 仅有 system 或 dhcp://system 时沿用接管前的 Mac DNS。若有显式上游则优先使用。无法取得有效地址或写法含参数时，可在自定义 DNS 中指定上游。">
             <ConfigSwitch
               label="随 TUN 管理 Mac 系统 DNS"
@@ -557,7 +560,7 @@ export function NetworkPage({ overview, onChanged, onNavigate, onNotify, onOpenC
             config={config}
             ipv6LinkLocalGateway={interfaceOptions.find(option => option.interface === config.gateway.interface)?.ipv6_link_local ?? ''}
           />}
-          {!isNASBrowser() && <ConfigField label="Mac 本机系统代理协同" setting="local_system_proxy.enabled" hint="启动时把上游网络服务的 macOS Web Proxy（HTTP）和 Secure Web Proxy（HTTPS）指向 127.0.0.1:mihomo.mixed_port，停止、回滚或 mihomo 重启失败时恢复原状态。可用于兼容 SafeDNS、DNS Proxy、内容过滤或其他 Network Extension 干扰仅 TUN 本机 DNS 的问题；只覆盖遵循系统代理的 Mac 应用，不替代 TUN，也不影响下游设备。已有系统代理、PAC 或自动发现时会拒绝启动，避免覆盖用户配置。">
+          {!fnosBuild && !isNASBrowser() && <ConfigField label="Mac 本机系统代理协同" setting="local_system_proxy.enabled" hint="启动时把上游网络服务的 macOS Web Proxy（HTTP）和 Secure Web Proxy（HTTPS）指向 127.0.0.1:mihomo.mixed_port，停止、回滚或 mihomo 重启失败时恢复原状态。可用于兼容 SafeDNS、DNS Proxy、内容过滤或其他 Network Extension 干扰仅 TUN 本机 DNS 的问题；只覆盖遵循系统代理的 Mac 应用，不替代 TUN，也不影响下游设备。已有系统代理、PAC 或自动发现时会拒绝启动，避免覆盖用户配置。">
             <ConfigSwitch
               label="启用 macOS HTTP/HTTPS 系统代理"
               accessibleLabel="同时启用 macOS HTTP/HTTPS 系统代理"
@@ -589,7 +592,7 @@ export function NetworkPage({ overview, onChanged, onNavigate, onNotify, onOpenC
         <p>{t('当前配置无法生成可用的 DNS 设置。请检查来源，或在自定义 DNS 中指定上游后返回网络设置。')}</p>
         <button type="button" onClick={onOpenCustomDNS}>{t('解决 DNS 冲突')}</button>
       </div>}
-      {!plan.dns_conflict && dnsAdaptations.some(item => item.action === 'bound_captured' && item.field.startsWith('dns.nameserver[')) &&
+      {!fnosBuild && !isNASBrowser() && !plan.dns_conflict && dnsAdaptations.some(item => item.action === 'bound_captured' && item.field.startsWith('dns.nameserver[')) &&
         <div className="notice">{systemDNSSummary(dnsAdaptations)}</div>}
       {dhcpRuntimeDisabled && plan.blockers.length > 0 && <ValidationSummary title="当前网络检查" blockers={plan.blockers} warnings={plan.warnings} />}
     </>}
@@ -603,9 +606,9 @@ export function NetworkPage({ overview, onChanged, onNavigate, onNotify, onOpenC
         </div>
         <button id="gateway-control" className="primary" type="button" disabled={busy || !overview} onClick={() => void cleanupInterruptedRuntime()}>{t(busy ? '正在安全清理…' : '安全清理旧状态')}</button>
       </div>
-      <div className="notice">{t('如果上次运行启用了系统代理协同，HTTP/HTTPS 会恢复为 OpenSurge 启动前保存的状态；接管期间的手动修改也会被该快照替换。')}</div>
+      {!fnosBuild && !isNASBrowser() && <div className="notice">{t('如果上次运行启用了系统代理协同，HTTP/HTTPS 会恢复为 OpenSurge 启动前保存的状态；接管期间的手动修改也会被该快照替换。')}</div>}
     </section>}
-    {!gatewayInterrupted && (needsReview || applyingStatic) && <section className="section">
+    {!fnosBuild && !isNASBrowser() && !gatewayInterrupted && (needsReview || applyingStatic) && <section className="section">
       <SectionTitle title={applyingStatic ? '固定 IPv4 设置待核对' : '需要人工核对网络设置'} subtitle={applyingStatic
         ? '上次设置可能已经改变 Mac 的 IPv4。请核对当前网络。若仍在原网络，可在下方重试。'
         : '恢复资料不完整或与当前网络配置不符。请先在路由器和 Mac 系统设置中核对 DHCP、IPv4 与 DNS。'} />
@@ -626,7 +629,7 @@ export function NetworkPage({ overview, onChanged, onNavigate, onNotify, onOpenC
       {!gatewayActive && configDirty && <div className="notice warn">{t('网络配置有未保存的修改。保存后才能启动网关。')}</div>}
       {!gatewayActive && !gatewayStopped && <div className="notice warn">{t('当前网关状态无法确认；为避免重复启动，运行控制暂时不可用。')}</div>}
     </section>}
-    {config?.gateway.mode === 'same_wifi_dhcp' && !gatewayInterrupted && !needsReview && !unmatchedRuntime && <>
+    {!fnosBuild && !isNASBrowser() && config?.gateway.mode === 'same_wifi_dhcp' && !gatewayInterrupted && !needsReview && !unmatchedRuntime && <>
       {plan && <section className="section">
         <SectionTitle title="当前网络快照" subtitle={`${plan.snapshot.network_service} · ${plan.snapshot.interface}`} />
         <div className="inventory"><span>{isNASBrowser() ? 'NAS' : 'Mac'} {plan.snapshot.ipv4}</span>{plan.snapshot.router && <span>Router <RouterAddress router={plan.snapshot.router} showHint /></span>}<span>{plan.snapshot.ipv6_default ? 'IPv6 default active' : 'No IPv6 default'}</span><span>{plan.protected_ipv4.length} protected IPv4</span></div>
@@ -815,7 +818,7 @@ function BypassRouterClientGuide({ config, ipv6LinkLocalGateway }: { config: Con
         <div><dt>{t('默认网关')}</dt><dd><code>{config.gateway.lan_ip}</code></dd></div>
         <div><dt>DNS</dt><dd><code>{config.gateway.lan_ip}</code></dd></div>
       </dl></section>
-      {!isNASBrowser() && <section aria-label={t('IPv6 填写提示')} className={ipv6Enabled ? '' : 'inactive'}><h4>IPv6 <span>{t(ipv6Enabled ? '已启用' : '需先开启上方接管')}</span></h4><dl>
+      {!fnosBuild && !isNASBrowser() && <section aria-label={t('IPv6 填写提示')} className={ipv6Enabled ? '' : 'inactive'}><h4>IPv6 <span>{t(ipv6Enabled ? '已启用' : '需先开启上方接管')}</span></h4><dl>
         <div><dt>{t('设备地址')}</dt><dd><code>fdfe:dcba:9878::{t('设备编号')}/64</code><small>{t('例如 fdfe:dcba:9878::21/64')}</small></dd></div>
         <div><dt>{t('默认网关')}</dt><dd><code>{ipv6Gateway}</code><small>{t('必须使用 Mac 的链路本地地址')}</small></dd></div>
         <div><dt>DNS</dt><dd><code>{ipv6Gateway}</code><small>{t('与 IPv6 默认网关使用同一 Mac 链路本地地址')}</small></dd></div>

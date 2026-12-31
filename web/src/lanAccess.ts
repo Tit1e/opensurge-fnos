@@ -16,7 +16,7 @@ export function setBrowserSession(session: BrowserSession) {
   browserSession = session
   setFnosLanguageContext(session.fnos === true)
 }
-export function isNASBrowser() { return browserSession.fnos === true }
+export function isNASBrowser() { return import.meta.env.MODE === 'fnos' || browserSession.fnos === true }
 export function isLANBrowser() { return browserSession.mode === 'lan' }
 export function isRemoteLANBrowser() { return isLANBrowser() && !browserSession.local_client }
 

@@ -39,6 +39,9 @@ import './mobile.css'
 
 type Page = 'dashboard' | 'network' | 'sources' | 'devices' | 'policies' | 'connections' | 'connectivity' | 'ai-health' | 'notifications' | 'checkup' | 'backups' | 'diagnostics'
 
+// 编译期剔除桌面控件，通用构建仍按会话判断。
+const fnosBuild = import.meta.env.MODE === 'fnos'
+
 const nav = [
   { id: 'dashboard', label: '总览', icon: '◈' },
   { id: 'network', label: '网络设置', icon: '⌁' },
@@ -298,7 +301,7 @@ export function App() {
   return <AppShell page={page} nav={visibleNav()} status={displayState} statusLabel={displayLabel} onNavigate={go} footer={<div className="sidebar-footer">
       <button type="button" className="sidebar-status" aria-label={t('快捷设置：{{status}}', { status: displayLabel })} aria-expanded={quickSettingsOpen} aria-controls="sidebar-quick-settings" onClick={() => setQuickSettingsOpen(open => !open)}><StatusDot status={displayState} /><span className="sidebar-status-copy"><strong>{displayLabel}</strong>{displayDetail && <small className="sidebar-status-detail">{displayDetail}</small>}<small>{[import.meta.env.VITE_OPENSURGE_RELEASE_TAG, releaseCodename(import.meta.env.VITE_OPENSURGE_RELEASE_TAG)].filter(Boolean).join(' ')}</small></span><svg className="sidebar-status-gear" viewBox="0 0 24 24" aria-hidden="true"><path fillRule="evenodd" d="M10 3h4l.5 2.3 1.3.8 2.2-.7 2 3.4-1.7 1.6v3.2l1.7 1.6-2 3.4-2.2-.7-1.3.8L14 21h-4l-.5-2.3-1.3-.8-2.2.7-2-3.4 1.7-1.6v-3.2L4 8.8l2-3.4 2.2.7 1.3-.8L10 3Zm5 9a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z" /></svg></button>
       <div className={`sidebar-settings-reveal ${quickSettingsOpen ? 'expanded' : ''}`} id="sidebar-quick-settings" aria-hidden={!quickSettingsOpen} inert={!quickSettingsOpen}><div className="sidebar-settings-inner"><div className="sidebar-controls">
-        {!isNASBrowser() && <>
+        {!fnosBuild && !isNASBrowser() && <>
         <label className="sidebar-control-row sidebar-switch" title={t('阻止空闲睡眠和合盖睡眠。合盖运行可能明显增加耗电与发热，请勿放入不通风的包内。')}>
           <span className="sidebar-control-copy"><strong>{t(sleepPreventionChanging ? '正在切换…' : '合盖保持运行')}</strong><small>{t(overview?.sleep_prevention?.active ? '系统睡眠已临时禁用' : '默认关闭 · 本次运行有效')}</small></span>
           <input type="checkbox" checked={overview?.sleep_prevention?.active ?? false} disabled={!overview || sleepPreventionChanging} onChange={event => void setSleepPrevention(event.target.checked)} />
@@ -310,7 +313,7 @@ export function App() {
           <span className="sidebar-control-copy"><strong>{t('深色模式')}</strong></span>
           <input type="checkbox" checked={theme === 'dark'} onChange={event => setTheme(event.target.checked ? 'dark' : 'light')} />
         </label>
-        {isDesktop() && <button type="button" className="sidebar-control-row desktop-settings-link" onClick={() => { void desktopAction('show-settings').catch(cause => setError(cause instanceof Error ? cause.message : String(cause))) }}><span className="sidebar-control-copy"><strong>{t('设置…')}</strong></span><kbd>⌘,</kbd></button>}
+        {!fnosBuild && isDesktop() && <button type="button" className="sidebar-control-row desktop-settings-link" onClick={() => { void desktopAction('show-settings').catch(cause => setError(cause instanceof Error ? cause.message : String(cause))) }}><span className="sidebar-control-copy"><strong>{t('设置…')}</strong></span><kbd>⌘,</kbd></button>}
         {!isDesktop() && isRemoteLANBrowser() && <LANSessionControls />}
       </div></div></div>
       </div>} overlays={<>
@@ -321,13 +324,13 @@ export function App() {
         <OperationNotifications notifications={notifications} onDismiss={dismissNotification} />
       </>}>
       {authenticationRequired ? <section className="session-expired" role="alert"><span aria-hidden="true">!</span><div><h1>{t('Web GUI 与 OpenSurge 的安全连接已过期')}</h1><p>{t('请点击 macOS 菜单栏中的 OpenSurge 图标，然后选择“打开 OpenSurge 面板”。')}</p></div></section> : <>
-        {isLANBrowser() && !isNASBrowser() && page === 'network' && <p className="lan-network-notice">{t('修改 Mac 网络地址或恢复自动 DHCP 可能断开当前页面。断开后请在 Mac 上确认结果和新的管理地址，勿重复提交。')}</p>}
+        {isLANBrowser() && !fnosBuild && !isNASBrowser() && page === 'network' && <p className="lan-network-notice">{t('修改 Mac 网络地址或恢复自动 DHCP 可能断开当前页面。断开后请在 Mac 上确认结果和新的管理地址，勿重复提交。')}</p>}
         {overview?.recovery.required && needsNetworkRecoveryWarning(overview.recovery.stage) && <RecoveryBanner recovery={overview.recovery.stage} onOpen={() => go('network', 'control')} />}
         {error && <div className="error-banner" role="alert"><span>!</span><p>{error}</p><button onClick={() => void refresh()}>{t('重试')}</button></div>}
         <DeviceTrafficProvider gateway={overview?.status.gateway}>
           <PageErrorBoundary key={page}>
             {page === 'dashboard' && isNASBrowser() && <NASDashboard overview={overview} go={go} refresh={refresh} onOpenConnections={openConnections} />}
-            {page === 'dashboard' && !isNASBrowser() && <DashboardPage overview={overview} onOpenConnections={openConnections} onOpenNetwork={action => go('network', action === 'cleanup' ? 'control' : action === 'stop' ? 'bottom' : 'none')} />}
+            {page === 'dashboard' && !fnosBuild && !isNASBrowser() && <DashboardPage overview={overview} onOpenConnections={openConnections} onOpenNetwork={action => go('network', action === 'cleanup' ? 'control' : action === 'stop' ? 'bottom' : 'none')} />}
             {page === 'network' && <NetworkPage overview={overview} onChanged={refresh} onNavigate={() => go('devices')} onNotify={notify} onOpenCustomDNS={() => {
               if (!go('sources')) return
               history.replaceState({ fromNetwork: true }, '', '/sources#custom-dns')

@@ -90,6 +90,10 @@ fnOS 部署后，Web GUI 默认在 **`http://<NAS-IP>:61767/enter`**（端口可
 首次登录或升级请读取 `state/store/initial-password`，登录后在快捷设置修改密码。不要把控制端口暴露到公网。
 详见 [飞牛应用中心安装手册](docs/fnos-port/FPK-USER-GUIDE.md) 与 [Docker 部署指南](docs/fnos-port/DEPLOY.md)。
 
+**OpenSurge for fnOS v0.4.6**
+
+飞牛控制台独立构建，排除桌面窗口和菜单栏资源。网卡由 fnOS 管理，主路由提供 DHCP。开发时运行 `make fnos-web`，打包运行 `make fpk`。
+
 **OpenSurge for fnOS v0.4.5**
 
 飞牛网络设置隐藏未使用的 DHCP 地址池。`omg --help` 可直接查看命令帮助。
@@ -187,8 +191,8 @@ make control-build
 
 交付走 Docker 镜像 + 可选 fpk 包装：
 
-- 镜像：`ghcr.io/tit1e/opensurge-fnos:v0.4.5`（多架构）
-- 推镜像：`make docker-push-multiarch VERSION=v0.4.5`（调试用 `make docker-push-dev`）
+- 镜像：`ghcr.io/tit1e/opensurge-fnos:v0.4.6`（多架构）
+- 推镜像：`make docker-push-multiarch VERSION=v0.4.6`（调试用 `make docker-push-dev`）
 - 用户安装：见 [飞牛应用中心安装手册](docs/fnos-port/FPK-USER-GUIDE.md)
 - Compose 手工部署：见 [Docker 部署指南](docs/fnos-port/DEPLOY.md)
 
@@ -201,44 +205,7 @@ Web GUI 内置 applied 配置 + 当前本机模式的连通性页面，并提供
 独立浏览器本机检测入口；两者都不会被描述成下游设备网关规则或 DHCP/DNS/TUN 路径
 已经验收。
 
-<details>
-<summary><strong>上游 macOS 安装包流程（fnOS 移植版不适用）</strong></summary>
-
-macOS 打包脚本、launchd plist、pkg 脚本和签名/公证流程已从本分支删除，本分支只出
-Docker 镜像。保留这些文字是为了减小 rebase 上游时的冲突面。
-
-`make gui-installer` 会在取得真实 mihomo、dnsmasq 二进制后构建 macOS 安装包。
-Developer ID 签名和 notarization 必须显式提供发布凭据。GitHub 正式发布同时提供文件名中
-明确带有 `arm64-unsigned.pkg` 与 `x86_64-unsigned.pkg` 的架构专用构建，但不能把正式
-Release 描述成已经签名、已经 notarize 或可被 Gatekeeper 直接放行的安装包。
-
-### 安装 GitHub 未签名正式发布包
-
-当前正式发布同时提供 Apple Silicon 与 Intel Mac 安装包。请从对应 GitHub Release 下载
-`arm64-unsigned.pkg`（Apple Silicon）或 `x86_64-unsigned.pkg`（Intel），以及
-`SHA256SUMS`。可运行 `shasum -a 256 -c SHA256SUMS` 核对已下载文件，并使用以下命令
-验证所选安装包的 GitHub 构建来源：
-
-```sh
-gh attestation verify OpenSurge-for-Mac-*-arm64-unsigned.pkg \
-  -R YTwsy/OpenSurge-for-Mac
-gh attestation verify OpenSurge-for-Mac-*-x86_64-unsigned.pkg \
-  -R YTwsy/OpenSurge-for-Mac
-```
-
-双击安装包。如果 Gatekeeper 阻止安装，进入**系统设置 → 隐私与安全性**，选择
-**仍要打开**并完成身份验证，然后再次打开同一个安装包。不要全局关闭 Gatekeeper，
-也不要递归删除 quarantine。使用管理员账户完成 Installer 后，从 `/Applications`
-打开 **OpenSurge**。安装过程会启动本地 helper 与 Control Service，但网关
-仍保持停止，只有在控制面中明确操作才会启动。
-
-pkg 升级会在同一 LAN DHCP 恢复未完成时拒绝执行。替换 payload 前，preinstall 先停止
-菜单栏 App 以阻断 Control Service 自动唤醒，再卸载用户级 Control Service；随后使用
-当前已安装的 `omg stop` 清理网关，最后
-卸载 root helper。升级会保留现有配置、导入源、策略数据和 runtime 历史；只有首次安装
-才会用包内示例生成 `config.yaml`。
-
-</details>
+[上游 macOS 安装包流程](README.mac.md)
 
 ## 透明代理
 
@@ -463,8 +430,7 @@ forwarding。运行时文件会写入配置文件中的 `runtime.dir`。
 
 ## 开发流程
 
-把 `make test` 作为快速默认门禁。CI 当前只运行这个单元测试门禁，所以普通
-push 和 pull request 不需要主机网络、免密 sudo、Lima 或 socket_vmnet。
+常规 CI 执行 Go 和 Lab 单元测试、前端测试以及 `make fnos-web`。桌面构建仅在手动运行 CI 时执行，macOS 安装包发布也改为在版本标签上手动触发。
 
 在提交或评审高风险网络改动前，请本地运行 `make lab-test`。这包括 DHCP、
 DNS、mihomo 启动/配置渲染、nftables 规则、forwarding/rollback 行为、网关生命周期、

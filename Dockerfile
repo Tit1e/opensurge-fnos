@@ -1,7 +1,7 @@
 # 不写 # syntax= 指令：那会让每次构建都去 Docker Hub 拉前端镜像（国内网络常失败），
 # 而这里用到的多阶段、ARG、--platform=$BUILDPLATFORM 都是 BuildKit 内置前端就支持的。
 
-# Web GUI 的 dist 已经在仓库里、由 go:embed 打进二进制，所以构建阶段不需要 node/pnpm。
+# Web GUI 的 dist-fnos 已经在仓库里、由 go:embed 打进二进制，所以构建阶段不需要 node/pnpm。
 #
 # 构建阶段固定跑在 BUILDPLATFORM（构建机的原生架构）上，靠 Go 交叉编译产出
 # TARGETARCH 的二进制——比在模拟器里跑整个构建快一个数量级。

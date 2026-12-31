@@ -69,6 +69,23 @@ func TestNASDirectLAN(t *testing.T) {
 		}
 		return w
 	}
+	// 使用有效凭据，确保请求在路由层就被拒绝。
+	for _, endpoint := range []string{
+		"GET sleep-prevention", "PUT sleep-prevention", "GET recovery/card", "POST recovery",
+		"POST recovery/prepare", "POST recovery/discard", "POST recovery/archive",
+		"POST recovery/abandon-takeover", "POST recovery/router-restored", "POST recovery/manual-finish",
+		"POST recovery/client-validated", "POST recovery/client-validation-skip", "POST recovery/keep-static",
+		"POST network/apply-static", "POST network/dhcp-probe", "POST network/restore-dhcp",
+	} {
+		method, route, _ := strings.Cut(endpoint, " ")
+		r := httptest.NewRequest(method, "http://"+host+"/api/v1/"+route, nil)
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != http.StatusNotFound && w.Code != http.StatusMethodNotAllowed {
+			t.Fatalf("%s: unexpected status %d", endpoint, w.Code)
+		}
+	}
 	check("/api/v1/dashboard", client, host, host, "", "", 401)
 	check("/api/v1/checkup", client, host, host, "", "", 401)
 	check(prefs, client, host, host, "", "", 401)

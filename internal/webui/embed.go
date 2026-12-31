@@ -2,19 +2,15 @@ package webui
 
 import (
 	"bytes"
-	"embed"
 	"io/fs"
 	"net/http"
 	"path"
 	"strings"
 )
 
-//go:embed dist
-var assets embed.FS
-
 // FS exposes the shared frontend build to the service and desktop host.
 func FS() fs.FS {
-	root, err := fs.Sub(assets, "dist")
+	root, err := fs.Sub(assets, assetDir)
 	if err != nil {
 		panic(err)
 	}
