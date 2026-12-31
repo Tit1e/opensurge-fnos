@@ -17,7 +17,7 @@
 > **v0.3.6 Verdilion** (device workbench, connections page, policy workspace,
 > Tailscale outbound, source snapshot export). Delivery:
 >
-> - Docker image `ghcr.io/tit1e/opensurge-fnos:v0.4.4` (`linux/amd64` + `linux/arm64`)
+> - Docker image `ghcr.io/tit1e/opensurge-fnos:v0.4.5` (`linux/amd64` + `linux/arm64`)
 > - Optional **fnOS App Center `.fpk`** package (recommended for end users)
 >
 > | Audience | Doc |
@@ -32,6 +32,10 @@
 >
 
 The main router keeps serving DHCP. Point selected clients to the NAS for their gateway and DNS. Manage interfaces in fnOS. The NAS uses nftables and does not install the macOS desktop app.
+
+### OpenSurge for fnOS v0.4.5
+
+The fnOS network page hides inactive DHCP pool fields. Run `omg --help` to view commands without loading a configuration.
 
 ### OpenSurge for fnOS v0.4.4
 

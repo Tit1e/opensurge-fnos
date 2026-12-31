@@ -700,6 +700,18 @@ describe('OpenSurge app shell', () => {
     expect(document.activeElement).toBe(control)
   })
 
+  it('shows only NAS gateway controls and labels on fnOS', async () => {
+    setBrowserSession({ mode: 'lan', fnos: true, authenticated: true, local_client: true })
+    window.history.replaceState({}, '', '/network')
+    vi.mocked(api.overview).mockResolvedValue(overviewFor('same_lan', 'running'))
+    vi.mocked(api.config).mockResolvedValue(configFor('same_lan'))
+    render(<App />)
+    expect(await screen.findByLabelText('NAS 网关 IPv4')).toBeTruthy()
+    expect(screen.getByText('for fnOS')).toBeTruthy()
+    expect(screen.queryByLabelText('DHCP 地址池起点')).toBeNull()
+    expect(document.body.textContent).not.toMatch(/Mac|合盖保持运行|地址池终点/)
+  })
+
   it('starts bypass-router mode from Network Settings and disables the DHCP field group', async () => {
     vi.mocked(api.overview).mockResolvedValue(overviewFor('same_lan', 'stopped'))
     vi.mocked(api.config).mockResolvedValue(configFor('same_lan'))

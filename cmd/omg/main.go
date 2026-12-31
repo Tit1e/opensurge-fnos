@@ -54,6 +54,10 @@ func main() {
 }
 
 func run(args []string) int {
+	if len(args) == 1 && (args[0] == "--help" || args[0] == "-h" || args[0] == "help") {
+		printUsage(os.Stdout)
+		return 0
+	}
 	if len(args) == 0 {
 		printUsage(os.Stderr)
 		return 2

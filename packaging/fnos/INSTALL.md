@@ -16,7 +16,7 @@
 5. 打开 GUI：浏览器访问 `http://<NAS-IP>:61767/enter`，或 FN Connect
    `https://opensurge.<FNID>.fnos.net/`（见 `docs/fnos-port/FPK-USER-GUIDE.md` §5.2.1）
 
-镜像：`ghcr.io/tit1e/opensurge-fnos:v0.4.4`（与 fpk 版本号一致）。
+镜像：`ghcr.io/tit1e/opensurge-fnos:v0.4.5`（与 fpk 版本号一致）。
 若 NAS 拉不到 ghcr，在可联网机器上 `docker pull` + `docker save`，再在 NAS 上 `docker load`。
 
 ## 旁路由客户端

@@ -442,7 +442,7 @@ export function NetworkPage({ overview, onChanged, onNavigate, onNotify, onOpenC
               {supportedPrefixLengths.map(prefixLength => <option key={prefixLength} value={prefixLength}>{`/${prefixLength}（${netmaskForPrefixLength(prefixLength)}）`}</option>)}
             </Select>
           </ConfigField>
-          <fieldset className={`dhcp-config-group ${dhcpRuntimeDisabled ? 'runtime-inactive' : ''}`} disabled={dhcpRuntimeDisabled}>
+          {!isNASBrowser() && <fieldset className={`dhcp-config-group ${dhcpRuntimeDisabled ? 'runtime-inactive' : ''}`} disabled={dhcpRuntimeDisabled}>
             <legend><strong>{t('DHCP 地址池')}</strong><small>{t(dhcpRuntimeDisabled ? '旁路由模式运行时不使用；当前值仅保留供切换网络模式后复用' : 'dnsmasq 为下游客户端分配 IPv4 时使用')}</small></legend>
             <div className="dhcp-config-grid">
               <ConfigField label="地址池起点" setting="dhcp.range_start" hint="dnsmasq 可以动态租给客户端的第一个 IPv4；必须与 Mac 网关位于同一子网，范围由上面的子网前缀决定。">
@@ -455,7 +455,7 @@ export function NetworkPage({ overview, onChanged, onNavigate, onNotify, onOpenC
                 <input aria-label={t('DHCP 租约时长')} value={config.dhcp.lease_time} onChange={event => setConfig({ ...config, dhcp: { ...config.dhcp, lease_time: event.target.value } })} />
               </ConfigField>
             </div>
-          </fieldset>
+          </fieldset>}
           {config.gateway.mode === 'same_wifi_dhcp' && <fieldset className="dhcp-config-group">
             <legend><strong>{t('直连主路由设备')}</strong><small>{t('仅供设备页“直连主路由”使用；普通接管设备仍获得 Mac 网关和 DNS')}</small></legend>
             <div className="dhcp-config-grid">

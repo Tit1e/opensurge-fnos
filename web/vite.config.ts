@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '')
-  const releaseTag = env.OPENSURGE_RELEASE_TAG?.trim() || 'v0.4.4'
+  const releaseTag = env.OPENSURGE_RELEASE_TAG?.trim() || 'v0.4.5'
 
   return {
     plugins: [react()],
