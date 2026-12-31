@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>OpenSurge 暂时离线</title>
+    <style>
+      body {
+        color-scheme: light dark;
+        font: 16px/1.7 system-ui;
+        margin: 0;
+        display: grid;
+        min-height: 100dvh;
+        place-items: center;
+        text-align: center;
+        background: #f2f7f4;
+        color: #15372b;
+      }
+      main {
+        max-width: 22em;
+        padding: 24px;
+      }
+      h1 {
+        font-size: 22px;
+      }
+      button {
+        font: inherit;
+        padding: 10px 24px;
+        border: 0;
+        border-radius: 14px;
+        background: #176044;
+        color: white;
+      }
+      @media (prefers-color-scheme: dark) {
+        body {
+          background: #0d1b17;
+          color: #effbf4;
+        }
+      }
+    </style>
+    <script defer src="/pwa.js"></script>
+  </head>
+  <body>
+    <main id="offline">
+      <img src="/icon-180.png" width="80" height="80" alt="" />
+      <h1>暂时无法连接 OpenSurge</h1>
+      <p>请检查网络和 Stash 中的 Tailscale 连接。恢复后将自动重试。</p>
+      <button>重新连接</button>
+    </main>
+  </body>
+</html>
