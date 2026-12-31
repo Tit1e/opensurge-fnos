@@ -90,6 +90,12 @@ fnOS 部署后，Web GUI 默认在 **`http://<NAS-IP>:61767/enter`**（端口可
 首次登录或升级请读取 `state/store/initial-password`，登录后在快捷设置修改密码。不要把控制端口暴露到公网。
 详见 [飞牛应用中心安装手册](docs/fnos-port/FPK-USER-GUIDE.md) 与 [Docker 部署指南](docs/fnos-port/DEPLOY.md)。
 
+**Bark 消息通知（飞牛版 v0.3.10）**
+
+默认关闭。在 iPhone 的 Bark 开启通知，将官方服务的设备 Key（不是整个 URL）通过可信 SSH 通道存入宿主机应用数据目录 `state/store/bark-device-key`，权限 `0600`。打开「消息通知」启用并发送测试，确认手机收到。更换或撤销密钥前先关闭通知，保护包含该文件的备份。局域网免密用户能操作通知开关和测试，不能通过 API 读取密钥或替换收件人。
+
+推送通过 HTTPS POST 到 `api.day.app/push`，Bark 服务端可看到设备 Key 和通知摘要，不发送节点名、订阅链接或原始日志。覆盖 AI 智能切换结果、网络自愈状态和 stash/qsm 更新时效。每分钟读取运行内核；超过两个更新周期或列表为空连续三次提醒一次，连续两次正常后通知恢复。不检测公网隧道或绕过 Sub-Store 缓存。发送队列和最近 50 条记录仅驻留内存，网络错误、429 或服务端异常最多重试两次，不保证离线送达。
+
 **本地网络自愈（飞牛版 v0.3.9）**
 
 在「连通性」查看检查结果、连续异常次数、上次恢复尝试和冷却截止时间。飞牛同网段旁路由每 5 秒检查一次：内核明确启用 TUN 时核对本机接口；通过受管 `.invalid` TXT 策略分别查询 Mihomo 和 dnsmasq 的 UDP、TCP 端口。只检测本地服务，不代表外网或节点可用。
@@ -159,8 +165,8 @@ make control-build
 
 交付走 Docker 镜像 + 可选 fpk 包装：
 
-- 镜像：`ghcr.io/tit1e/opensurge-fnos:v0.3.9`（多架构）
-- 推镜像：`make docker-push-multiarch VERSION=v0.3.9`（调试用 `make docker-push-dev`）
+- 镜像：`ghcr.io/tit1e/opensurge-fnos:v0.3.10`（多架构）
+- 推镜像：`make docker-push-multiarch VERSION=v0.3.10`（调试用 `make docker-push-dev`）
 - 用户安装：见 [飞牛应用中心安装手册](docs/fnos-port/FPK-USER-GUIDE.md)
 - Compose 手工部署：见 [Docker 部署指南](docs/fnos-port/DEPLOY.md)
 

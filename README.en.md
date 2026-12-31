@@ -19,7 +19,7 @@
 > **v0.3.6 Verdilion** (device workbench, connections page, policy workspace,
 > Tailscale outbound, source snapshot export). Delivery:
 >
-> - Docker image `ghcr.io/tit1e/opensurge-fnos:v0.3.9` (`linux/amd64` + `linux/arm64`)
+> - Docker image `ghcr.io/tit1e/opensurge-fnos:v0.3.10` (`linux/amd64` + `linux/arm64`)
 > - Optional **fnOS App Center `.fpk`** package (recommended for end users)
 >
 > | Audience | Doc |
@@ -96,6 +96,10 @@ The repository is also designed as an
 project knowledge is versioned beside the code, risky network behavior has
 executable proof gates, and virtual-lab plus real-device evidence is fed back
 into the next engineering loop.
+
+### Bark notifications (fnOS v0.3.10)
+
+Off by default. Store the official Bark device key (not a URL) via SSH in the application data directory at `state/store/bark-device-key` with permissions `0600`. Enable Notifications and confirm a test on the phone. Protect backups containing the key. The official Bark service receives the key and brief AI failover, recovery and stash/qsm freshness summaries, not node names, subscription URLs or raw logs. The queue and last 50 records are in memory only. Acceptance does not guarantee delivery.
 
 ### Local gateway recovery (fnOS v0.3.9)
 

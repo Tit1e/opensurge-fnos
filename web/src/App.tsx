@@ -17,6 +17,7 @@ import { RecoveryBanner, StatusDot } from './components/Common'
 import { DashboardPage } from './pages/DashboardPage'
 import { ConnectionsPage } from './pages/ConnectionsPage'
 import { initialConnectionsView, type ConnectionsViewState } from './connections'
+import { NotificationsPage } from './pages/NotificationsPage'
 import { AIHealthPage } from './pages/AIHealthPage'
 import { ConnectivityPage } from './pages/ConnectivityPage'
 import { DevicesPage } from './pages/DevicesPage'
@@ -33,7 +34,7 @@ import { releaseCodename } from './release'
 import { AppShell } from './components/AppShell'
 import './mobile.css'
 
-type Page = 'dashboard' | 'network' | 'sources' | 'devices' | 'policies' | 'connections' | 'connectivity' | 'ai-health' | 'diagnostics'
+type Page = 'dashboard' | 'network' | 'sources' | 'devices' | 'policies' | 'connections' | 'connectivity' | 'ai-health' | 'notifications' | 'diagnostics'
 
 const nav = [
   { id: 'dashboard', label: '总览', icon: '◈' },
@@ -44,10 +45,11 @@ const nav = [
   { id: 'policies', label: '策略', icon: '⇄' },
   { id: 'connectivity', label: '连通性', icon: '◌' },
   { id: 'ai-health', label: 'AI 健康', icon: '◇' },
+  { id: 'notifications', label: '消息通知', icon: '◉' },
   { id: 'diagnostics', label: '诊断', icon: '⌘' },
 ] as const satisfies ReadonlyArray<{ id: Page; label: string; icon: string }>
 
-function visibleNav() { return isNASBrowser() ? nav : nav.filter(item => item.id !== 'ai-health') }
+function visibleNav() { return isNASBrowser() ? nav : nav.filter(item => item.id !== 'ai-health' && item.id !== 'notifications') }
 
 function currentPage(): Page {
   const candidate = window.location.pathname.split('/').filter(Boolean)[0] as Page | undefined
@@ -327,6 +329,7 @@ export function App() {
             {page === 'devices' && <DevicesPage overview={overview} onOpenConnections={openConnections} onChanged={refresh} onNavigate={go} onDirtyChange={setDevicesDirty} onNotify={notify} onSuggestConnectionRefresh={suggestConnectionRefresh} />}
             {page === 'policies' && <PoliciesPage overview={overview} onChanged={refresh} onSuggestConnectionRefresh={suggestConnectionRefresh} viewState={policiesViewState} onViewStateChange={updatePoliciesViewState} restoreScrollY={policiesScrollPosition.current} onScrollPositionChange={updatePoliciesScrollPosition} />}
             {page === 'connections' && <ConnectionsPage overview={overview} view={connectionsView} onViewChange={changeConnectionsView} onOpenNetwork={() => go('network')} restoreScrollY={connectionsScroll.current} />}
+            {page === 'notifications' && <NotificationsPage />}
             {page === 'ai-health' && <AIHealthPage running={overview?.status.gateway === 'running' && overview.status.mihomo.startsWith('running')} />}
             {page === 'connectivity' && <ConnectivityPage overview={overview} onChanged={refresh} onOpenTunStack={() => go('network', 'tunStack')} />}
             {page === 'diagnostics' && <DiagnosticsPage overview={overview} onOpenConnections={openConnections} />}

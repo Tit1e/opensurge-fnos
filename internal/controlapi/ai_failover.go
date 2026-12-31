@@ -237,11 +237,13 @@ func (s *Server) failoverAI(parent context.Context, cfg config.Config, rows []ai
 			}
 			event.State = s.commitAI(ctx, cfg, r, t, candidate)
 			m.saveSwitch(event, true)
+			s.bark.aiResult(event)
 			m.fail.reset(t.Group)
 			return
 		}
 		if ctx.Err() == nil {
 			m.saveSwitch(event, false)
+			s.bark.aiResult(event)
 		}
 		m.fail.reset(t.Group)
 		return

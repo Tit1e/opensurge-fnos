@@ -277,7 +277,16 @@ func (c *mihomoRecoveryController) finish(err error) {
 }
 
 func (s *Server) monitorMihomoRecovery(ctx context.Context) {
-	s.evaluateMihomoRecovery(ctx)
+	var previous MihomoRecoveryStatus
+	check := func() {
+		s.evaluateMihomoRecovery(ctx)
+		if s.bark != nil {
+			current := s.mihomoRecovery.snapshot()
+			s.bark.recoveryResult(previous, current)
+			previous = current
+		}
+	}
+	check()
 	ticker := time.NewTicker(autoMihomoRecoveryInterval)
 	defer ticker.Stop()
 	for {
@@ -285,7 +294,7 @@ func (s *Server) monitorMihomoRecovery(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			s.evaluateMihomoRecovery(ctx)
+			check()
 		}
 	}
 }

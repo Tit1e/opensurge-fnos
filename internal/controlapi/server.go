@@ -92,6 +92,7 @@ type Server struct {
 	setLocalRouting       func(context.Context, config.Config, string, string) (mihomo.LocalRoutingSnapshot, error)
 	measureProxyDelay     func(context.Context, config.Config, mihomo.ProxyHealth, string, time.Duration) mihomo.ProxyDelayResult
 	aiHealth              *aiMonitor
+	bark                  *barkNotifier
 	probeConnectivity     func(context.Context, config.Config, ConnectivityTarget) ConnectivityResult
 	trafficSampler        *trafficRateSampler
 	connectionObservation connectionObservationCache
@@ -304,6 +305,7 @@ func New(options Options) (*Server, error) {
 	server.lan = newLANAccessController(server)
 	if server.lanMode() {
 		server.aiHealth = newAIMonitor(server.store.Dir())
+		server.bark = newBark(server.store.Dir())
 		if _, direct := server.runner.(DirectRunner); direct {
 			server.mihomoRecovery.checkLocal = gateway.LocalNetworkFault
 		}
@@ -404,6 +406,9 @@ func (s *Server) routes(auth func(http.Handler) http.Handler, local bool) http.H
 	mux.Handle("DELETE /api/v1/sources/{id}", auth(s.sourceMutation(s.handleSourceDelete)))
 	mux.Handle("GET /api/v1/sources/{id}/preview", auth(http.HandlerFunc(s.handleSourcePreview)))
 	if s.lanMode() {
+		mux.Handle("GET /api/v1/bark", auth(http.HandlerFunc(s.handleBark)))
+		mux.Handle("PUT /api/v1/bark", auth(http.HandlerFunc(s.handleBark)))
+		mux.Handle("POST /api/v1/bark/test", auth(http.HandlerFunc(s.handleBark)))
 		mux.Handle("GET /api/v1/ai-health", auth(http.HandlerFunc(s.handleAIHealth)))
 		mux.Handle("POST /api/v1/ai-health/tests", auth(http.HandlerFunc(s.handleAIHealth)))
 		mux.Handle("PUT /api/v1/ai-health/settings", auth(http.HandlerFunc(s.handleAIHealth)))
@@ -568,6 +573,8 @@ func (s *Server) Serve(ctx context.Context) error {
 	defer s.lan.close()
 	if s.aiHealth != nil {
 		go s.monitorAI(ctx)
+		go s.bark.run(ctx)
+		go s.monitorSubscriptions(ctx)
 	}
 	go s.monitorMihomoRecovery(ctx)
 	go func() {
@@ -807,7 +814,7 @@ func allowedWebPath(value string) string {
 	switch value {
 	case "network", "recovery":
 		return "network"
-	case "sources", "devices", "policies", "connectivity", "ai-health", "diagnostics", "connections":
+	case "sources", "devices", "policies", "connectivity", "ai-health", "notifications", "diagnostics", "connections":
 		return value
 	default:
 		return "dashboard"
