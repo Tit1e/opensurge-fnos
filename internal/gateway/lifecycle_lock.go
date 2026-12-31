@@ -100,6 +100,22 @@ func RestartMihomoConfig(ctx context.Context, configPath string) error {
 		loadLocked:  config.LoadRuntime,
 		runLocked: func(ctx context.Context, cfg config.Config) error {
 			manager := New(cfg)
+			if expected, ok := ctx.Value(networkFaultKey{}).(string); ok {
+				status, err := manager.Status(ctx)
+				if err != nil {
+					return err
+				}
+				if status.MihomoError != "" || status.TUNError != "" {
+					return fmt.Errorf("incomplete gateway observation")
+				}
+				fault, err := LocalNetworkFault(ctx, cfg, status)
+				if err != nil {
+					return err
+				}
+				if fault != expected {
+					return nil
+				}
+			}
 			return manager.restartMihomo(ctx)
 		},
 	})

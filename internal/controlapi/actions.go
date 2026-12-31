@@ -70,6 +70,9 @@ func (DirectRunner) Run(ctx context.Context, action, configPath string) error {
 	if action == "reload" {
 		return gateway.ReloadConfig(ctx, configPath)
 	}
+	if action == "restart-dns" {
+		return gateway.RecoverFrontDNS(ctx, configPath)
+	}
 	if action == "restart-mihomo" {
 		return gateway.RestartMihomoConfig(ctx, configPath)
 	}

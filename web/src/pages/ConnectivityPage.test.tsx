@@ -68,6 +68,16 @@ describe('ConnectivityPage', () => {
     expect(within(github).getByText('MATCH · DIRECT')).toBeTruthy()
   })
 
+  it('shows scoped local recovery progress without offering an engine restart for DNS', async () => {
+    const view = render(<ConnectivityPage overview={{ ...running, mihomo_recovery: { local: 'dns_front', state: 'observing', checks: 2 } }} onChanged={onChanged} />)
+    await screen.findByText('百度')
+    expect(screen.getByText(/DNS 转发服务无响应/)).toBeTruthy()
+    expect(screen.getByText(/连续异常 2\/3/)).toBeTruthy()
+    view.rerender(<ConnectivityPage overview={{ ...running, mihomo_recovery: { local: 'dns_front', state: 'failed', attempts: 3 } }} onChanged={onChanged} />)
+    expect(screen.getByText(/自动恢复已停止/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '恢复 Mihomo' })).toBeNull()
+  })
+
   it('permits probes when the running mihomo status includes its live version', async () => {
     render(<ConnectivityPage overview={{ ...running, status: { ...running.status, mihomo: 'running (v1.19.27)' } }} onChanged={onChanged} />)
     await screen.findByText('百度')

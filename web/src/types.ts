@@ -122,7 +122,7 @@ export type Operation = {
   phase?: string; phase_started_at?: string; notices?: string[]
   created_at?: string; updated_at?: string
 }
-export type MihomoRecoveryStatus = { state: 'idle' | 'observing' | 'recovering' | 'failed'; reason?: 'process_missing' | 'controller_refused'; error?: string }
+export type MihomoRecoveryStatus = { state: 'idle' | 'observing' | 'recovering' | 'failed'; reason?: 'process_missing' | 'controller_refused' | 'dns_front' | 'dns_core' | 'tun_missing'; error?: string; checks?: number; attempts?: number; retry_after?: string; local?: string; last_reason?: string; last_attempt?: string }
 export type SleepPreventionStatus = { enabled: boolean; active: boolean; error?: string }
 export type ControlConfig = {
   schema_version: number; revision: string

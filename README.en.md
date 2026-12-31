@@ -19,7 +19,7 @@
 > **v0.3.6 Verdilion** (device workbench, connections page, policy workspace,
 > Tailscale outbound, source snapshot export). Delivery:
 >
-> - Docker image `ghcr.io/tit1e/opensurge-fnos:v0.3.8` (`linux/amd64` + `linux/arm64`)
+> - Docker image `ghcr.io/tit1e/opensurge-fnos:v0.3.9` (`linux/amd64` + `linux/arm64`)
 > - Optional **fnOS App Center `.fpk`** package (recommended for end users)
 >
 > | Audience | Doc |
@@ -96,6 +96,10 @@ The repository is also designed as an
 project knowledge is versioned beside the code, risky network behavior has
 executable proof gates, and virtual-lab plus real-device evidence is fed back
 into the next engineering loop.
+
+### Local gateway recovery (fnOS v0.3.9)
+
+The same-LAN DNS-only gateway checks both local DNS layers over UDP and TCP and verifies that the reported TUN interface is up. Three consecutive confirmed failures trigger a scoped repair, not a container restart. The Connectivity page reports observations and retries. Automatic repairs are limited to three per incident and three per rolling 30 minutes. External connectivity and AI responses are not restart signals.
 
 ### AI health (fnOS v0.3.8)
 

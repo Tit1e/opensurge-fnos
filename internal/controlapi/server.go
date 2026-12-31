@@ -304,6 +304,9 @@ func New(options Options) (*Server, error) {
 	server.lan = newLANAccessController(server)
 	if server.lanMode() {
 		server.aiHealth = newAIMonitor(server.store.Dir())
+		if _, direct := server.runner.(DirectRunner); direct {
+			server.mihomoRecovery.checkLocal = gateway.LocalNetworkFault
+		}
 		if err := server.lan.prepareNAS(); err != nil {
 			return nil, err
 		}

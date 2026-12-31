@@ -814,7 +814,7 @@ func (m Manager) restartMihomo(ctx context.Context) error {
 		return errors.Join(fmt.Errorf("stop mihomo pid %d: %w", previousPID, err), restoreSystemProxy(), deps.saveState(m.paths.StateFile, state))
 	}
 
-	archivedLog, err := archiveMihomoLog(m.paths.MihomoLog, deps.now())
+	archivedLog, err := archiveServiceLog(m.paths.MihomoLog, deps.now())
 	if err != nil {
 		return errors.Join(fmt.Errorf("archive mihomo log before restart: %w", err), restoreSystemProxy())
 	}
@@ -882,7 +882,7 @@ func (m Manager) warmManagedTailscale(ctx context.Context, deps gatewayDeps) {
 	fmt.Println("Tailscale outbound warm-up dispatched; connection readiness is not a gateway lifecycle requirement and the first request may still need a retry.")
 }
 
-func archiveMihomoLog(path string, now time.Time) (string, error) {
+func archiveServiceLog(path string, now time.Time) (string, error) {
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	} else if err != nil {

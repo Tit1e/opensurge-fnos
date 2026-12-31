@@ -86,7 +86,7 @@ func operationGatewayState(op Operation) string {
 		state = "reloading"
 	case "stop":
 		state = "stopping"
-	case "restart-mihomo":
+	case "restart-mihomo", "restart-dns":
 		state = "recovering"
 	case "apply-profile", "apply-tailscale":
 		state = "changing"

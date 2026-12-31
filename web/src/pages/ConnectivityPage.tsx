@@ -3,10 +3,32 @@ import { api, waitForOperation } from '../api'
 import { ConnectivityCategory } from '../components/ConnectivityCategory'
 import { Empty, PageHeader } from '../components/Common'
 import { connectivityCategories, median } from '../connectivity'
-import type { ConnectivityResponse, ConnectivityResult, Overview } from '../types'
+import type { MihomoRecoveryStatus, ConnectivityResponse, ConnectivityResult, Overview } from '../types'
 import { t } from '../i18n'
 
 const baselineKey = 'opensurge-connectivity-baseline'
+
+const recoveryLabels: Record<string, string> = {
+  healthy: '本地检查正常', unknown: '检查未完成', paused: '巡检已暂停',
+  dns_front: 'DNS 转发服务无响应', dns_core: 'Mihomo 内置 DNS 无响应', tun_missing: 'TUN 接口缺失或未启用',
+  process_missing: 'Mihomo 进程缺失', controller_refused: '控制器拒绝连接',
+}
+
+function LocalRecovery({ recovery }: { recovery: MihomoRecoveryStatus }) {
+  const local = recovery.local
+  if (!local) return null
+  const threshold = local === 'controller_refused' ? 2 : 3
+  return <section className={`notice ${local === 'healthy' && recovery.state === 'idle' ? '' : 'warn'}`} aria-label={t('本地网络自愈')}>
+    <div><strong>{t('本地网络自愈')} · {t(recoveryLabels[local] ?? local)}</strong>
+      <p>{t('每 5 秒检查本机服务，不依赖外网。30 分钟内最多自动恢复 3 次。')}</p>
+      {recovery.state === 'observing' && !!recovery.checks && <p>{t('连续异常')} {recovery.checks}/{threshold}</p>}
+      {recovery.state === 'recovering' && <p>{t('恢复及复核中')} · {t('已尝试')} {recovery.attempts ?? 0}/3</p>}
+      {recovery.state === 'failed' && <p role="alert">{t('自动恢复已停止，请查看诊断和操作记录。')}</p>}
+      {recovery.retry_after && recovery.state !== 'failed' && <p>{t('如故障持续，最早重试时间')} {new Date(recovery.retry_after).toLocaleString()}</p>}
+      {recovery.last_attempt && recovery.last_reason && <p>{t('最近自动恢复尝试')} · {new Date(recovery.last_attempt).toLocaleString()} · {t(recoveryLabels[recovery.last_reason] ?? recovery.last_reason)}</p>}
+    </div>
+  </section>
+}
 
 export function ConnectivityPage({ overview, onChanged, onOpenTunStack }: { overview: Overview | null; onChanged: () => Promise<void>; onOpenTunStack?: () => void }) {
   const [catalog, setCatalog] = useState<ConnectivityResponse | null>(null)
@@ -94,12 +116,13 @@ export function ConnectivityPage({ overview, onChanged, onOpenTunStack }: { over
 
   return <>
     <PageHeader eyebrow="CONNECTIVITY" title="分流与网络连通性" description="通过当前 applied 配置与 Mac 本机运行模式访问真实服务，展示三轮中位延迟、命中规则和实际出口链。" action={<button className="primary" type="button" disabled={!canProbe || !targets.length || testing.size > 0} onClick={() => void run(targets.map(target => target.id))}>{testing.size ? t('正在检测 {{count}} 项…', { count: testing.size }) : t('检测全部')}</button>} />
+    {overview?.mihomo_recovery && <LocalRecovery recovery={overview.mihomo_recovery} />}
     <section className="probe-scope" aria-label={t('检测来源')}><button className="active" type="button" aria-pressed="true"><span>◉</span><strong>{t('Mac 本机运行路径')}</strong><small>opensurge-control → mihomo</small></button><a href="https://ip.net.coffee/link/" target="_blank" rel="noreferrer"><span>↗</span><strong>{t('本机浏览器线路')}</strong><small>{t('在 Net.Coffee 中打开')}</small></a><button type="button" disabled title={t('需要真实下游设备发起探测')}><span>◇</span><strong>{t('设备端检测')}</strong><small>{t('后续：真实 DHCP / DNS / TUN')}</small></button></section>
     {overview?.drift && <div className="notice warn" role="status">{t('当前存在未应用修改。本页只检测正在运行的 applied 配置；保存但未重载的规则不会反映在结果中。')}</div>}
     {!canProbe && !mihomoFailureDetected && !runtimeInterrupted && <div className="notice warn" role="status">{t('启动网关和 mihomo 后才能执行策略路径检测。浏览器线路测试仍可通过上方 Net.Coffee 打开。')}</div>}
     {runtimeInterrupted && <div className="notice warn" role="status">{t('上一次网关运行已被系统重启中断。请先到“网络设置”安全清理旧 runtime，再重新启动完整网关；此时不能只重启 Mihomo。')}</div>}
-    {mihomoFailureDetected && automaticMihomoRecoveryState === 'observing' && <div className="notice warn" role="status"><strong>{t('正在确认 Mihomo 本地服务状态')}</strong><p>{t('连续两次检测到本地控制器拒绝连接后，OpenSurge 会自动重启 Mihomo。')}</p></div>}
-    {mihomoFailureDetected && automaticMihomoRecoveryState === 'recovering' && <div className="notice actionable" role="status"><div><strong>{t('正在自动恢复 Mihomo')}</strong><p>{t('每次故障最多自动重启三次。若仍有故障，第二次和第三次尝试前会分别等待至少 10 秒和 30 秒。停止网关会取消后续重试。')}</p></div></div>}
+    {!overview?.mihomo_recovery?.local && mihomoFailureDetected && automaticMihomoRecoveryState === 'observing' && <div className="notice warn" role="status"><strong>{t('正在确认 Mihomo 本地服务状态')}</strong><p>{t('连续两次检测到本地控制器拒绝连接后，OpenSurge 会自动重启 Mihomo。')}</p></div>}
+    {!overview?.mihomo_recovery?.local && mihomoFailureDetected && automaticMihomoRecoveryState === 'recovering' && <div className="notice actionable" role="status"><div><strong>{t('正在自动恢复 Mihomo')}</strong><p>{t('每次故障最多自动重启三次。若仍有故障，第二次和第三次尝试前会分别等待至少 10 秒和 30 秒。停止网关会取消后续重试。')}</p></div></div>}
     {manualMihomoRecoveryNeeded && <div className="notice actionable" role="status">
       <div>
         <strong>{t('Mihomo 自动恢复未成功')}</strong>

@@ -103,9 +103,15 @@ type UIPreferences struct {
 }
 
 type MihomoRecoveryStatus struct {
-	State  string `json:"state"`
-	Reason string `json:"reason,omitempty"`
-	Error  string `json:"error,omitempty"`
+	Checks      int        `json:"checks,omitempty"`
+	Attempts    int        `json:"attempts,omitempty"`
+	RetryAfter  *time.Time `json:"retry_after,omitempty"`
+	Local       string     `json:"local,omitempty"`
+	LastReason  string     `json:"last_reason,omitempty"`
+	LastAttempt *time.Time `json:"last_attempt,omitempty"`
+	State       string     `json:"state"`
+	Reason      string     `json:"reason,omitempty"`
+	Error       string     `json:"error,omitempty"`
 }
 
 type SleepPreventionStatus struct {

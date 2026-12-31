@@ -90,6 +90,12 @@ fnOS 部署后，Web GUI 默认在 **`http://<NAS-IP>:61767/enter`**（端口可
 首次登录或升级请读取 `state/store/initial-password`，登录后在快捷设置修改密码。不要把控制端口暴露到公网。
 详见 [飞牛应用中心安装手册](docs/fnos-port/FPK-USER-GUIDE.md) 与 [Docker 部署指南](docs/fnos-port/DEPLOY.md)。
 
+**本地网络自愈（飞牛版 v0.3.9）**
+
+在「连通性」查看检查结果、连续异常次数、上次恢复尝试和冷却截止时间。飞牛同网段旁路由每 5 秒检查一次：内核明确启用 TUN 时核对本机接口；通过受管 `.invalid` TXT 策略分别查询 Mihomo 和 dnsmasq 的 UDP、TCP 端口。只检测本地服务，不代表外网或节点可用。
+
+同一层连续 3 次超时或拒绝连接后，先在生命周期锁内复核。内核正常时只重启异常的 dnsmasq；内核 DNS 故障、应存在的 TUN 网卡消失或未 UP 时只重启 Mihomo。沿用已有的进程退出及控制器拒绝连接恢复逻辑。所有自动动作共用每次事故 3 次、滚动 30 分钟 3 次的上限；不重启容器或 NAS，不改路由器、转发开关或用户策略。遇到配置漂移、身份不明或观测失败时不因该观测强制重启。
+
 **AI 健康（飞牛版 v0.3.8）**
 
 网关运行时，控制服务每 60 秒通过当前混合代理检查 ChatGPT、Claude、Antigravity 共 7 个公开入口。默认开启，可在「AI 健康」按组暂停，或手动检查单个入口。探测会产生网络流量，让目标看到当前出口 IP，不提交密钥、Cookie 或对话，不调用模型。默认只监控；原有 URLTest 仍可独立选路。
@@ -153,8 +159,8 @@ make control-build
 
 交付走 Docker 镜像 + 可选 fpk 包装：
 
-- 镜像：`ghcr.io/tit1e/opensurge-fnos:v0.3.8`（多架构）
-- 推镜像：`make docker-push-multiarch VERSION=v0.3.8`（调试用 `make docker-push-dev`）
+- 镜像：`ghcr.io/tit1e/opensurge-fnos:v0.3.9`（多架构）
+- 推镜像：`make docker-push-multiarch VERSION=v0.3.9`（调试用 `make docker-push-dev`）
 - 用户安装：见 [飞牛应用中心安装手册](docs/fnos-port/FPK-USER-GUIDE.md)
 - Compose 手工部署：见 [Docker 部署指南](docs/fnos-port/DEPLOY.md)
 

@@ -253,6 +253,12 @@ Control Service 以网关 runtime 的启动时间识别同一次运行，在发�
 若进程仍在但版本或 TUN 查询超时，或启用透明代理时核心明确报告 TUN 已关闭，
 该次观测不能确认健康，也不会单独触发自动重启。控制器拒绝连接仍按连续两次确认处理。
 
+### 飞牛同网段旁路由的额外检查
+
+仅 NAS direct-root、`same_lan` 且未启用 DHCP 时增加本地探测，不向远端网站做重启判定。验证实际 LAN IP 归属，只有内核确认启用且名称一致时才检查 TUN 是否存在并 UP。先测渲染文件内 `rcode://success` 的本地 TXT 探针（内核 1053），再测 LAN DNS；任一传输超时或拒绝才记入该层连续异常。非预期响应、权限错误与取消均属未知。连续 3 次后在锁内复核，dnsmasq 不可用时只允许重用与当前 DNS-only 模板一致的配置；核对 boot、网关启动时间和进程指纹，留存旧日志，记录新进程后再检查双协议。`restart-dns` 仅供自动恢复，不扩大 Helper 和公网控制接口权限。
+
+使用 `network-restarts.json` 在每次自动操作前预留滚动窗口名额，30 分钟共享 3 次，防止两次短暂健康清零后反复重启。窗口写入失败时停止自动恢复。旧的单事故预算和双次健康复核保持有效。验证：单元测试覆盖停止意图、PID 重用和配置漂移；Linux 集成测试 `TestIsolatedDNSRecovery` 仅可在带 dnsmasq 和定制内核的 `--network none` 临时容器内设置 `OPENSURGE_ISOLATED_DNS_TEST=1` 运行，禁止挂载生产目录。
+
 租约读取或坏行不决定网关生命周期状态。Status 保留可确认的 boot、进程和 runtime
 结论，通过 `devices_error` 单独报告设备观测不完整；可解析的租约继续返回，数量不再
 冒充完整结果。CLI、菜单栏与 Web 展示该区别，interrupted 清理入口保持可用。

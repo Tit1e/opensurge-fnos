@@ -30,12 +30,16 @@ type mihomoRecoveryController struct {
 
 	status          MihomoRecoveryStatus
 	budget          mihomoRecoveryBudget
-	refusedCount    int
+	faultCount      int
 	healthyCount    int
 	operationActive bool
 	manual          bool
 	stoppedAt       time.Time
 	observedAbsent  bool
+	local           string
+	lastReason      string
+	lastAttempt     time.Time
+	checkLocal      func(context.Context, config.Config, gateway.Status) (string, error)
 }
 
 func newMihomoRecoveryController(store *Store) *mihomoRecoveryController {
@@ -45,7 +49,20 @@ func newMihomoRecoveryController(store *Store) *mihomoRecoveryController {
 func (c *mihomoRecoveryController) snapshot() MihomoRecoveryStatus {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.status
+	out := c.status
+	out.Checks = c.faultCount
+	out.Attempts = c.budget.Attempts
+	out.Local = c.local
+	if !c.budget.RetryAfter.IsZero() && c.budget.RetryAfter.After(c.now()) {
+		next := c.budget.RetryAfter
+		out.RetryAfter = &next
+	}
+	if !c.lastAttempt.IsZero() {
+		at := c.lastAttempt
+		out.LastAttempt = &at
+		out.LastReason = c.lastReason
+	}
+	return out
 }
 
 func recoveryCooldown(attempts int) time.Duration {
@@ -73,7 +90,7 @@ func (c *mihomoRecoveryController) saveBudgetLocked(b mihomoRecoveryBudget) bool
 func (c *mihomoRecoveryController) resetLocked(startedAt time.Time) {
 	c.status = MihomoRecoveryStatus{State: mihomoRecoveryIdle}
 	c.budget = mihomoRecoveryBudget{RuntimeStartedAt: startedAt}
-	c.refusedCount = 0
+	c.faultCount = 0
 	c.healthyCount = 0
 	c.manual = false
 }
@@ -149,7 +166,7 @@ func (c *mihomoRecoveryController) observeHealthy() {
 	if c.operationActive {
 		return
 	}
-	c.refusedCount = 0
+	c.faultCount = 0
 	if c.budget.Attempts > 0 || c.manual {
 		c.healthyCount++
 		if c.healthyCount < mihomoRecoveryHealthyConfirmations {
@@ -167,7 +184,10 @@ func (c *mihomoRecoveryController) observeUnknown() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.healthyCount = 0
-	c.refusedCount = 0
+	c.faultCount = 0
+	if c.checkLocal != nil && !c.operationActive {
+		c.local = "unknown"
+	}
 }
 
 // Called with the local lifecycle lock held after confirming the sample is current.
@@ -179,26 +199,36 @@ func (c *mihomoRecoveryController) beginIfDue(reason string) bool {
 		return false
 	}
 	if c.status.Reason != reason {
-		c.refusedCount = 0
+		c.faultCount = 0
 	}
 	c.status.Reason = reason
 	if c.budget.Attempts == 0 && !c.manual {
 		c.status.State = mihomoRecoveryObserving
 	}
-	if reason == mihomoFailureControllerRefused {
-		c.refusedCount++
-		if c.refusedCount < 2 {
+	threshold := 1
+	switch reason {
+	case mihomoFailureControllerRefused:
+		threshold = 2
+	case gateway.FaultFrontDNS, gateway.FaultCoreDNS, gateway.FaultTUN:
+		threshold = 3
+	}
+	if threshold > 1 {
+		c.faultCount = min(c.faultCount+1, threshold)
+		if c.faultCount < threshold {
 			return false
 		}
 	}
 	if c.manual || c.budget.Attempts >= mihomoRecoveryMaxAttempts {
 		c.status.State = mihomoRecoveryFailed
 		if c.status.Error == "" {
-			c.status.Error = "mihomo remained unhealthy after restart"
+			c.status.Error = "gateway service remained unhealthy after restart"
 		}
 		return false
 	}
 	if c.now().Before(c.budget.RetryAfter) {
+		return false
+	}
+	if c.checkLocal != nil && !c.reserveNetworkRepair(reason) {
 		return false
 	}
 	c.budget.Attempts++
@@ -207,7 +237,7 @@ func (c *mihomoRecoveryController) beginIfDue(reason string) bool {
 		return false
 	}
 	c.operationActive = true
-	c.refusedCount = 0
+	c.faultCount = 0
 	c.status = MihomoRecoveryStatus{State: mihomoRecoveryRecovering, Reason: reason}
 	return true
 }
@@ -220,7 +250,7 @@ func (c *mihomoRecoveryController) beginManual(startedAt time.Time) {
 	}
 	c.manual = true
 	c.operationActive = true
-	c.refusedCount = 0
+	c.faultCount = 0
 	c.healthyCount = 0
 	c.status.State = mihomoRecoveryRecovering
 	c.status.Error = ""
@@ -276,6 +306,22 @@ func (s *Server) evaluateMihomoRecovery(ctx context.Context) {
 		s.mihomoRecovery.observeUnknown()
 		return
 	}
+	reason := mihomoFailureReason(status)
+	controller := s.mihomoRecovery
+	if controller.checkLocal != nil && cfg.Gateway.Mode == config.GatewayModeSameLAN && !cfg.DHCP.Enabled && status.RuntimeState == "active" && !status.StopRequested {
+		if running, exists, readErr := s.store.GatewayDesired(); readErr != nil || (exists && !running) {
+			controller.observeUnknown()
+			controller.setLocal("paused")
+			return
+		}
+		if reason == "" && status.MihomoError == "" && status.TUNError == "" {
+			reason, err = controller.checkLocal(ctx, cfg, status)
+			if err != nil || ctx.Err() != nil {
+				controller.observeUnknown()
+				return
+			}
+		}
+	}
 	// Keep slow status probes outside the local lifecycle lock so users can
 	// stop during a probe. Discard a sample that overlapped a lifecycle action.
 	if !s.lifecycleMu.TryLock() {
@@ -288,7 +334,7 @@ func (s *Server) evaluateMihomoRecovery(ctx context.Context) {
 			s.lifecycleMu.Unlock()
 		}
 	}()
-	if activity.known || s.gatewayActivity.snapshot().generation != activity.generation {
+	if ctx.Err() != nil || activity.known || s.gatewayActivity.snapshot().generation != activity.generation {
 		s.mihomoRecovery.observeUnknown()
 		return
 	}
@@ -297,6 +343,7 @@ func (s *Server) evaluateMihomoRecovery(ctx context.Context) {
 		return
 	}
 	if !s.mihomoRecovery.observeRuntime(status) {
+		controller.setLocal("paused")
 		return
 	}
 	recovery, err := s.store.Recovery()
@@ -304,7 +351,6 @@ func (s *Server) evaluateMihomoRecovery(ctx context.Context) {
 		s.mihomoRecovery.observeUnknown()
 		return
 	}
-	reason := mihomoFailureReason(status)
 	if reason == "" {
 		// A live process alone does not confirm recovery. A failed probe or a
 		// disabled TUN must neither trigger restarts nor replenish the budget.
@@ -312,14 +358,20 @@ func (s *Server) evaluateMihomoRecovery(ctx context.Context) {
 			s.mihomoRecovery.observeUnknown()
 			return
 		}
+		controller.setLocal("healthy")
 		s.mihomoRecovery.observeHealthy()
 		return
 	}
+	controller.setLocal(reason)
 	if !s.mihomoRecovery.beginIfDue(reason) {
 		return
 	}
 
-	op := newOperation("auto-restart-mihomo-"+randomToken(8), "restart-mihomo")
+	action := "restart-mihomo"
+	if reason == gateway.FaultFrontDNS {
+		action = "restart-dns"
+	}
+	op := newOperation("auto-"+action+"-"+randomToken(8), action)
 	if err := s.store.CreateOperation(op); err != nil {
 		s.mihomoRecovery.finish(err)
 		return
@@ -327,6 +379,9 @@ func (s *Server) evaluateMihomoRecovery(ctx context.Context) {
 	s.gatewayActivity.update(op)
 	handedOff = true
 	opCtx := gateway.WithExpectedRuntimeStart(context.Background(), status.RuntimeStartedAt)
+	if reason == gateway.FaultCoreDNS || reason == gateway.FaultTUN {
+		opCtx = gateway.WithNetworkFault(opCtx, reason)
+	}
 	go s.runOperationLocked(opCtx, op, cfg.Gateway.Mode, recovery, nil, s.mihomoRecovery.finish)
 }
 
