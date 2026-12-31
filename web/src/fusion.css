@@ -321,8 +321,12 @@ html.fnos[data-theme]
     .nd-gateway,
     .operation-notification,
     .sticky-save,
-    .policy-health-overview,
     .policy-group-nav,
+    .connectivity-overview,
+    .connectivity-category,
+    .connectivity-target:not(.unreachable),
+    .traffic-trend-card,
+    .connection-refresh-prompt:not(.error),
     .diagnostic-card
   ) {
   background: var(--surface);
@@ -340,7 +344,21 @@ html.fnos[data-theme]
     .outlet-dialog-head,
     .traffic-table th,
     .gateway-meta,
-    .policy-health-controls,
+    .policy-group-nav-step,
+    .policy-group-head button,
+    .outlet-toolbar,
+    .outlet-toolbar button,
+    .outlet-option,
+    .segmented,
+    .segmented-control,
+    .protocol-chip,
+    .connectivity-metrics,
+    .connectivity-category-head button,
+    .connection-table th,
+    .connection-pagination button,
+    .device-traffic-grid-head,
+    .ai-events,
+    .evidence-note,
     .outlet-summary,
     .source-head button,
     .traffic-table code,
@@ -357,7 +375,21 @@ html.fnos[data-theme]
     .proxy-node.selected,
     .connection-owner.active,
     .segmented button.active,
-    .policy-group-nav button.active,
+    .segmented button[aria-pressed='true'],
+    .segmented-control button.active,
+    .policy-group-nav button[aria-current='location'],
+    .policy-group-nav button:hover,
+    .policy-group-nav-step:enabled:hover,
+    .outlet-option.selected,
+    .outlet-option:hover,
+    .group-kicker span,
+    .connection-owner.selected,
+    .connection-table tr.selected,
+    .device-traffic-row.selected,
+    .device-traffic-row:hover,
+    .ad-center button:enabled:hover,
+    .ad-trend div:is(:hover, :focus-visible),
+    .ai-group button:enabled:hover,
     .ad-center button[aria-pressed='true'],
     .ai-group button[aria-expanded='true'],
     .mode.active
@@ -373,7 +405,16 @@ html.fnos[data-theme]
     .gateway-health-identity p,
     .gateway-meta small,
     .gateway-service-state small,
-    .node-copy small,
+    .policy-local-mac-copy > p,
+    .policy-health-overview small,
+    .policy-health-overview > div > span,
+    .health-legend,
+    .outlet-summary-copy > span,
+    .outlet-dialog-head p,
+    .outlet-option-main span,
+    .evidence-note,
+    .group-health-summary > span,
+    .health-badge:is(.untested, .not_applicable),
     .policy-group-head p,
     .lan-hint,
     .connection-sample-status,
@@ -837,4 +878,74 @@ html.fnos .nd .os-stats button:not(.primary) {
   .fnos .os-top .os-icon {
     min-width: 36px;
   }
+}
+
+/* 共享样式在子面板上单独绘制底色，间隙只用作分隔线。 */
+html.fnos[data-theme] .policy-health-overview {
+  background: var(--border);
+  border-color: var(--border);
+  border-radius: 19px;
+  color: var(--text);
+}
+html.fnos[data-theme] .policy-health-overview > div {
+  background: var(--surface);
+}
+html.fnos[data-theme] .policy-controls-sticky {
+  background: var(--surface);
+  border-color: var(--border);
+  box-shadow: var(--lift);
+}
+html.fnos[data-theme] .policy-group-nav-viewport::before {
+  background: linear-gradient(90deg, var(--surface), transparent);
+}
+html.fnos[data-theme] .policy-group-nav-viewport::after {
+  background: linear-gradient(270deg, var(--surface), transparent);
+}
+html.fnos[data-theme]
+  :is(.segmented button:not([aria-pressed='true'], .active), .segmented-control button:not(.active)) {
+  color: var(--muted);
+}
+html.fnos[data-theme]
+  :is(
+    .summary-action,
+    .group-health-summary > span strong,
+    .outlet-dialog-head small,
+    .policy-group-head p strong,
+    .evidence-note strong
+  ) {
+  color: var(--action);
+}
+html.fnos[data-theme] :is(.node-copy small, .outlet-summary-copy small, .outlet-option-main small) {
+  color: var(--muted) !important;
+}
+html.fnos[data-theme] :is(.outlet-summary-copy strong, .node-copy strong, .outlet-option-main strong) {
+  color: var(--text);
+}
+html.fnos[data-theme] :is(.proxy-node.selected, .outlet-option.selected) {
+  box-shadow: inset 3px 0 var(--blue);
+}
+html.fnos[data-theme] :is(.node-select-mark, .option-check) {
+  border-color: var(--border);
+}
+html.fnos[data-theme] :is(.proxy-node.selected .node-select-mark, .outlet-option.selected .option-check) {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: var(--on-blue);
+}
+html.fnos[data-theme] :is(.policy-health-group.is-nav-active, .outlet-summary:hover, .proxy-node:enabled:hover) {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 1px var(--tint);
+}
+html.fnos[data-theme]
+  :is(.segmented button[aria-pressed='true'], .policy-group-nav button[aria-current='location']) {
+  box-shadow: none;
+}
+html.fnos[data-theme] .switch-overlay {
+  background: var(--surface);
+  color: var(--action);
+}
+html.fnos[data-theme] .effect-badge.live {
+  background: var(--soft-os);
+  color: var(--ok);
+  border-color: var(--border);
 }

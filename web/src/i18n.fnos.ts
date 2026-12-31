@@ -1,5 +1,6 @@
 // 仅匹配产品界面的固定文案。设备名称、订阅内容和插值参数保持原样。
 export const fnosMessages = new Map<string, [string, string]>([
+  ['THIS MAC', ['NAS 本机', 'THIS NAS']],
   ['启动后，这里会显示本机与接入设备的实时连接。', ['启动后，这里会显示本机与接入设备的实时连接。', 'After startup, live connections from this NAS and connected devices will appear here.']],
   ['同时用于 Mac TUN 与使用 OpenSurge DNS 的下游设备。', ['适用于通过 OpenSurge 解析域名的设备，不修改 NAS 系统 DNS。', 'Applies to clients using OpenSurge DNS. NAS system DNS stays unchanged.']],
   ['导入 hosts 或仅含 hosts / dns 的 YAML，同时用于 Mac TUN 与使用 OpenSurge DNS 的下游设备。', ['导入 hosts 或仅含 hosts / dns 的 YAML，适用于通过 OpenSurge 解析域名的设备，不修改 NAS 系统 DNS。', 'Import a hosts file or YAML containing only hosts / dns for clients using OpenSurge DNS.']],

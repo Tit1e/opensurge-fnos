@@ -253,7 +253,7 @@ function LocalMacGlobalPolicy({
 
   return <section className="policy-local-mac" aria-labelledby="policy-local-mac-title">
     <div className="policy-local-mac-copy">
-      <div className="source-head"><div><small>THIS MAC</small><h2 id="policy-local-mac-title">{t('本机全局策略组')}</h2></div></div>
+      <div className="source-head"><div><small>{t('THIS MAC')}</small><h2 id="policy-local-mac-title">{t('本机全局策略组')}</h2></div></div>
       <p>{t('设备页选择“固定出口”时使用；更换策略不会改变下游设备。')}</p>
     </div>
     <div className="policy-local-mac-outlet">

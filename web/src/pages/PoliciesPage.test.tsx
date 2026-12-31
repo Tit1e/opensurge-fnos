@@ -1,3 +1,4 @@
+import { setBrowserSession } from '../lanAccess'
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -525,12 +526,23 @@ describe('PoliciesPage', () => {
     expect(api.policyWorkspace).toHaveBeenCalledWith({ action: 'select', group: 'AI', policy: 'Proxy-A' })
   })
 
+  it('labels the host as a NAS only in the fnOS console', async () => {
+    setBrowserSession({mode:'lan',fnos:true,authenticated:true})
+    try {
+      render(<PoliciesPageHarness />)
+      await screen.findByRole('heading', {name:'本机全局策略组'})
+      expect(screen.getByText('NAS 本机')).toBeTruthy()
+      expect(screen.queryByText('THIS MAC')).toBeNull()
+    } finally { setBrowserSession({mode:'local'}) }
+  })
+
   it('keeps the Mac global policy group first and switches it through the local-routing API', async () => {
     const onChanged = vi.fn(async () => {})
     const onSuggestConnectionRefresh = vi.fn()
     render(<PoliciesPageHarness onChanged={onChanged} onSuggestConnectionRefresh={onSuggestConnectionRefresh} />)
 
     const localGroup = await screen.findByRole('heading', { name: '本机全局策略组' })
+    expect(screen.getByText('THIS MAC')).toBeTruthy()
     const mainGroup = await screen.findByRole('heading', { name: 'Main' })
     expect(localGroup.compareDocumentPosition(mainGroup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
 
