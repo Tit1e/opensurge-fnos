@@ -11,7 +11,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   localStorage.clear()
 })
-function mount(compact: boolean) {
+function mount(compact: boolean, page = 'dashboard') {
   activateLanguage('zh-Hans')
   vi.stubGlobal('matchMedia', (q: string) => ({
     matches: compact && q.includes('900px'),
@@ -25,13 +25,22 @@ function mount(compact: boolean) {
     const [theme, setTheme, pref, change] = useTheme()
     return (
       <FnosShell
-        page="dashboard"
+        page={page}
+        settings={{
+          languageControl: null,
+          appearanceControl: <Appearance preference={pref} theme={theme} change={change} />,
+          sessionControl: null,
+        }}
         status="running"
         theme={theme}
         onTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
         onNavigate={go}
         statusLabel="运行中"
-        nav={['dashboard', 'devices', 'adblock', 'policies', 'updates'].map((id) => ({ id, label: id, icon: '' }))}
+        nav={['dashboard', 'devices', 'adblock', 'policies', 'updates', 'settings'].map((id) => ({
+          id,
+          label: id,
+          icon: '',
+        }))}
         footer={<Appearance preference={pref} theme={theme} change={change} />}
         overlays={null}
       >
@@ -52,12 +61,23 @@ it('keeps rejected navigation on the current tab and supports system appearance 
   await user.click(screen.getByLabelText('浅色模式'))
   expect(document.documentElement.dataset.theme).toBe('light')
   await user.click(tabs.getByText('设置'))
+  expect(go).toHaveBeenCalledWith('settings')
+  expect(screen.queryByRole('dialog')).toBeNull()
+  expect(screen.queryByLabelText('打开导航')).toBeNull()
+})
+it('shows settings without repeated tab destinations', async () => {
+  const go = mount(true, 'settings')
+  const user = userEvent.setup()
+  expect(screen.getByRole('heading', { name: '设置' })).toBeTruthy()
+  expect(screen.queryByText('dashboard')).toBeNull()
+  expect(screen.queryByLabelText('浅色模式')).toBeNull()
+  await user.click(screen.getByText('外观与语言'))
   const dialog = within(await screen.findByRole('dialog'))
   await user.click(dialog.getByRole('switch'))
-  expect(localStorage.getItem('opensurge-theme')).toBe('system')
-  await user.click(dialog.getByText('updates'))
+  expect(localStorage.getItem('opensurge-theme')).toBe('dark')
+  await user.click(dialog.getByLabelText('关闭'))
+  await user.click(screen.getByText('updates'))
   expect(go).toHaveBeenCalledWith('updates')
-  expect(screen.getByRole('dialog')).toBeTruthy()
 })
 it('keeps named desktop navigation available when collapsed', async () => {
   const go = mount(false)

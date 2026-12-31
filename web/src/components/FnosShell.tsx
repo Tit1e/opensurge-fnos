@@ -12,7 +12,12 @@ import {
   CloudDownload,
   DatabaseBackup,
   House,
-  Menu,
+  ChevronRight,
+  ChevronLeft,
+  Palette,
+  LockKeyhole,
+  Info,
+  Waves,
   MonitorSmartphone,
   Moon,
   Network,
@@ -137,23 +142,23 @@ export function FnosShell<Page extends string>({
   children,
   theme,
   onTheme,
-}: AppShellProps<Page> & { theme: Theme; onTheme: () => void }) {
+  settings,
+}: AppShellProps<Page> & { theme: Theme; onTheme: () => void; settings?: SettingsProps }) {
   const compact = useCompactLayout()
-  const [open, setOpen] = useState(false)
+
   const [rail, setRail] = useState(false)
   const previous = useRef(page)
-  const distance = usePull(compact && !open && page === 'dashboard')
+  const distance = usePull(compact && page === 'dashboard')
   useEffect(() => {
-    setOpen(false)
     if (previous.current !== page && page !== 'connections' && page !== 'policies' && !location.hash)
       window.scrollTo({ top: 0 })
     previous.current = page
   }, [page, compact])
   const navigate = (id: string) => {
     const item = nav.find((n) => n.id === id)
-    if (item && onNavigate(item.id)) setOpen(false)
+    if (item) onNavigate(item.id)
   }
-  const active = open || !tabs.includes(page) ? 'settings' : page
+  const active = !tabs.includes(page) ? 'settings' : page
   const brand = (
     <div className="os-brand">
       <img src="/opensurge-icon.png" alt="" />
@@ -168,21 +173,23 @@ export function FnosShell<Page extends string>({
   )
   const links = (
     <nav className="os-links" aria-label={t('页面导航')}>
-      {nav.map(({ id, label }) => {
-        const Icon = icons[id]
-        return (
-          <button
-            key={id}
-            title={t(label)}
-            aria-label={t(label)}
-            aria-current={id === page ? 'page' : undefined}
-            onClick={() => navigate(id)}
-          >
-            <Icon size={18} />
-            <span>{t(label)}</span>
-          </button>
-        )
-      })}
+      {nav
+        .filter((item) => item.id !== 'settings')
+        .map(({ id, label }) => {
+          const Icon = icons[id]
+          return (
+            <button
+              key={id}
+              title={t(label)}
+              aria-label={t(label)}
+              aria-current={id === page ? 'page' : undefined}
+              onClick={() => navigate(id)}
+            >
+              <Icon size={18} />
+              <span>{t(label)}</span>
+            </button>
+          )
+        })}
     </nav>
   )
   return (
@@ -190,32 +197,28 @@ export function FnosShell<Page extends string>({
       <div className={'app-shell os-shell' + (!compact && rail ? ' os-rail' : '')}>
         {compact ? (
           <>
-            <header className="os-top">
-              {brand}
-              {appearance}
-              <button className="os-state" onClick={() => navigate('checkup')}>
-                <StatusDot status={status} />
-                {statusLabel}
-              </button>
-              <button className="os-icon" aria-label={t('打开导航')} onClick={() => setOpen(true)}>
-                <Menu size={19} />
-              </button>
-            </header>
-            {open && (
-              <Sheet title={t('设置')} close={() => setOpen(false)}>
-                {footer}
-                {links}
-              </Sheet>
+            {page === 'dashboard' && (
+              <header className="os-home-top">
+                <div className="os-brand">
+                  <span className="os-mark">
+                    <Waves size={21} />
+                  </span>
+                  <strong>{t('网络控制台')}</strong>
+                  <small>fnOS</small>
+                </div>
+                {appearance}
+                <button className="os-state" onClick={() => navigate('checkup')}>
+                  <StatusDot status={status} />
+                  {statusLabel}
+                  <ChevronRight size={14} />
+                </button>
+              </header>
             )}
             <nav className="os-tabs" aria-label={t('快捷导航')}>
               {tabs.map((id, j) => {
                 const Icon = icons[id]
                 return (
-                  <button
-                    key={id}
-                    aria-current={id === active ? 'page' : undefined}
-                    onClick={() => (id === 'settings' ? setOpen(true) : navigate(id))}
-                  >
+                  <button key={id} aria-current={id === active ? 'page' : undefined} onClick={() => navigate(id)}>
                     {id === active && (
                       <motion.span
                         layoutId="tab-highlight"
@@ -251,15 +254,110 @@ export function FnosShell<Page extends string>({
             )}
           </aside>
         )}
-        {distance > 0 && compact && !open && page === 'dashboard' && (
+        {distance > 0 && compact && page === 'dashboard' && (
           <div className="os-pull">{t(distance >= 80 ? '松开刷新' : '下拉刷新')}</div>
         )}
         <main className="workspace" data-page={page}>
+          {compact && !tabs.includes(page) && (
+            <button className="os-back" onClick={() => navigate('settings')}>
+              <ChevronLeft size={17} />
+              {t('设置')}
+            </button>
+          )}
           {children}
+          {page === 'settings' && settings && <SettingsPage {...settings} nav={nav} navigate={navigate} />}
         </main>
         {overlays}
         <Toaster theme={theme} position="top-center" />
       </div>
     </MotionConfig>
+  )
+}
+
+type SettingsProps = {
+  languageControl: ReactNode
+  appearanceControl: ReactNode
+  sessionControl: ReactNode
+  core?: string
+}
+const sections = [
+  ['网络管理', ['network', 'sources', 'connectivity']],
+  ['监控与诊断', ['connections', 'ai-health', 'checkup', 'diagnostics']],
+  ['系统管理', ['notifications', 'backups', 'updates']],
+] as const
+function SettingsPage({
+  languageControl,
+  appearanceControl,
+  sessionControl,
+  core,
+  nav,
+  navigate,
+}: SettingsProps & { nav: ReadonlyArray<{ id: string; label: string }>; navigate: (id: string) => void }) {
+  const [panel, setPanel] = useState('')
+  const row = (id: string, label: string, action: () => void, value?: string) => {
+    const Icon = icons[id] ?? { appearance: Palette, security: LockKeyhole, about: Info }[id] ?? Info
+    return (
+      <button key={id} className="m-row" onClick={action}>
+        <span className={'m-icon tone-' + id}>
+          <Icon size={18} />
+        </span>
+        <strong>{t(label)}</strong>
+        {value && <small>{value}</small>}
+        <ChevronRight size={16} />
+      </button>
+    )
+  }
+  return (
+    <div className="m-settings">
+      <div className="m-heading">
+        <div>
+          <h1>{t('设置')}</h1>
+          <small>{t('家庭网关')} · fnOS</small>
+        </div>
+      </div>
+      <div className="m-list">
+        {row('appearance', '外观与语言', () => setPanel('外观与语言'))}
+        {row('security', '账户与安全', () => setPanel('账户与安全'))}
+      </div>
+      {sections.map(([title, ids]) => (
+        <section key={title}>
+          <h2 className="m-caption">{t(title)}</h2>
+          <div className="m-list">
+            {ids.map((id) => {
+              const item = nav.find((n) => n.id === id)
+              return (
+                item &&
+                row(
+                  id,
+                  item.label,
+                  () => navigate(id),
+                  id === 'updates' ? import.meta.env.VITE_OPENSURGE_RELEASE_TAG : undefined,
+                )
+              )
+            })}
+            {title === '系统管理' && row('about', '关于', () => setPanel('关于'), 'fnOS')}
+          </div>
+        </section>
+      ))}
+      {panel && (
+        <Sheet title={t(panel)} close={() => setPanel('')}>
+          <div className="m-list m-prefs">
+            {panel === '外观与语言' ? (
+              <>
+                {appearanceControl}
+                {languageControl}
+              </>
+            ) : panel === '账户与安全' ? (
+              (sessionControl ?? <p>{t('当前使用局域网免密访问。请通过需要登录的入口管理密码。')}</p>)
+            ) : (
+              <>
+                <p>fnOS · {import.meta.env.VITE_OPENSURGE_RELEASE_TAG}</p>
+                <p>Mihomo · {core || '—'}</p>
+              </>
+            )}
+          </div>
+        </Sheet>
+      )}
+    </div>
   )
 }

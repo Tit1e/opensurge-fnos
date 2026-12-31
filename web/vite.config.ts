@@ -5,7 +5,7 @@ import react from '@vitejs/plugin-react'
 export default defineConfig(({ mode }) => {
   const fnos = mode === 'fnos'
   const env = loadEnv(mode, '.', '')
-  const releaseTag = env.OPENSURGE_RELEASE_TAG?.trim() || 'v0.5.0'
+  const releaseTag = env.OPENSURGE_RELEASE_TAG?.trim() || 'v0.5.1'
 
   return {
     plugins: [

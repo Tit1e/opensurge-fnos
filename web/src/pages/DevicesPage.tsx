@@ -1,3 +1,5 @@
+import { MobileDevices } from '../components/MobileDevices'
+import { useCompactLayout } from '../hooks/useCompactLayout'
 import { deviceIdentity, identityNeedsConfirmation, normalizeDeviceMAC, type DeviceIdentity } from '../deviceIdentity'
 import { watchVisibleRefresh } from '../visibility'
 import { Select } from '../components/Select'
@@ -21,6 +23,7 @@ const normalizePolicy = (value: PolicySet): PolicySet => ({ devices: value.devic
 const copyPolicy = (value: PolicySet) => normalizePolicy(structuredClone(value))
 
 type DevicesPageProps = {
+  onProtection?: (ip:string)=>void
   overview: Overview | null
   onOpenConnections?: (owner?: string) => void
   onChanged: () => Promise<void>
@@ -33,7 +36,9 @@ type DevicesPageProps = {
 type RuleLibraryTab = 'rule_sets' | 'templates' | 'device_routes'
 type DeviceRoutesEditorHandle = { editCandidates: (slot: string) => void }
 
-export function DevicesPage({ overview, onChanged, onNavigate, onDirtyChange, onNotify, onOpenConnections, onSuggestConnectionRefresh }: DevicesPageProps) {
+export function DevicesPage({ onProtection, overview, onChanged, onNavigate, onDirtyChange, onNotify, onOpenConnections, onSuggestConnectionRefresh }: DevicesPageProps) {
+  const mobile=useCompactLayout() && import.meta.env.MODE==='fnos'
+  const [detail,setDetail]=useState(false)
   const proxyHealth = useProxyHealth()
   const routeEditorRef = useRef<DeviceRoutesEditorHandle>(null)
   const [data, setData] = useState<DevicesResponse | null>(null)
@@ -99,7 +104,7 @@ export function DevicesPage({ overview, onChanged, onNavigate, onDirtyChange, on
         const nextPolicy = copyPolicy(nextDocument.policy)
         setPolicy(nextPolicy)
         setSelectedDeviceID(current => nextPolicy.devices.some(device => device.id === current) || devices.applied_devices?.some(device => device.id === current) ? current : nextPolicy.devices[0]?.id ?? '')
-        setRegistrationOpen(current => current || nextPolicy.devices.length === 0)
+        setRegistrationOpen(current => current || (!mobile && nextPolicy.devices.length === 0))
         setRevisionConflict(false)
       }
       if (!nextDocument && (!dirtyRef.current || discardDraft)) setPolicy(emptyPolicy())
@@ -280,16 +285,17 @@ export function DevicesPage({ overview, onChanged, onNavigate, onDirtyChange, on
     return view.state !== 'applied' || identityNeedsConfirmation(identity) || Boolean(view.applied?.policy_adjustments?.length) || (view.desired && desiredEgressMode(view.desired) === 'legacy_fallback')
   }
   const query = deviceSearch.trim().toLocaleLowerCase()
-  const filteredViews = views.filter(view => (!attentionOnly || needsAttention(view)) && (!query || [view.desired?.name, view.desired?.id, view.desired?.ipv4, view.desired?.mac, view.applied?.id, view.applied?.ipv4, view.applied?.mac].some(value => value?.toLocaleLowerCase().includes(query))))
+  const filteredViews = mobile ? views : views.filter(view => (!attentionOnly || needsAttention(view)) && (!query || [view.desired?.name, view.desired?.id, view.desired?.ipv4, view.desired?.mac, view.applied?.id, view.applied?.ipv4, view.applied?.mac].some(value => value?.toLocaleLowerCase().includes(query))))
   const selectedView = filteredViews.find(view => (view.desired ?? view.applied)!.id === selectedDeviceID) ?? filteredViews[0]
   const activeDeviceID = (selectedView?.desired ?? selectedView?.applied)?.id ?? ''
-  const selectDevice = (id: string) => { setSelectedDeviceID(id); setPresetTemplate('') }
+  const selectDevice = (id: string) => { if(mobile){setDetail(true);window.scrollTo({top:0})} setSelectedDeviceID(id); setPresetTemplate('') }
   const tabs: Array<{ id: RuleLibraryTab; label: string; count: number }> = [
     { id: 'device_routes', label: '设备', count: views.length },
     { id: 'rule_sets', label: '规则集', count: visibleRuleSets(policy.rule_sets).length },
     { id: 'templates', label: '分流模版', count: policy.templates.filter(template => template.rule_sets?.length).length + (policy.templates.some(template => template.id === CLAUDE_CODE_TEMPLATE.id) ? 0 : 1) },
   ]
   const useTemplate = (id: string) => {
+    setDetail(true)
     setPresetTemplate(id)
     setDeviceSearch('')
     setAttentionOnly(false)
@@ -298,14 +304,16 @@ export function DevicesPage({ overview, onChanged, onNavigate, onDirtyChange, on
   }
 
   return <div className="devices-workbench-page">
-    <PageHeader eyebrow="DEVICES" title="设备与规则" description="分别设置当前 Mac 和下游设备如何选择出口；两者互不影响。" action={document && <button className="primary workbench-register" type="button" aria-expanded={registrationOpen} aria-controls="device-registration" onClick={() => { setRegistrationOpen(value => !value); setRegistrationSeed(null) }}>{t(registrationOpen ? '收起登记' : '登记新设备')}</button>} />
+    {mobile?<div className="m-heading"><div><h1>{t('设备')}</h1><small>{t('{{count}} 台设备',{count:views.length})} · {t('已登记')}</small></div>{document && <button className="primary workbench-register" type="button" aria-expanded={registrationOpen} aria-controls="device-registration" onClick={() => { setRegistrationOpen(value => !value); setRegistrationSeed(null) }}>{t(registrationOpen ? '收起登记' : '登记新设备')}</button>}</div>:<PageHeader eyebrow="DEVICES" title="设备与规则" description="分别设置当前 Mac 和下游设备如何选择出口；两者互不影响。" action={document && <button className="primary workbench-register" type="button" aria-expanded={registrationOpen} aria-controls="device-registration" onClick={() => { setRegistrationOpen(value => !value); setRegistrationSeed(null) }}>{t(registrationOpen ? '收起登记' : '登记新设备')}</button>} />}
     {message && <div className="notice ok-notice" role="status">{message}</div>}
     {error && document && <div className="notice warn" role="alert">{error}{retryRebindName && <button type="button" className="inline-action" disabled={rebinding} onClick={() => void retryIdentityApply()}>{t(rebinding ? '正在应用…' : '重试应用')}</button>}{revisionConflict && <button className="inline-action" type="button" onClick={() => void discardDraft()}>{t('放弃本地修改并加载最新版本')}</button>}</div>}
-    <section className="section local-routing-section">
+    <details className="m-disclosure" open={!mobile||undefined} key={mobile?'compact':'expanded'}>
+      {mobile?<summary>{t('NAS 本机出口')}</summary>:<summary hidden/>}
+<section className="section local-routing-section">
       <LocalRoutingCard running={overview?.status.gateway === 'running'} interfaceName={overview?.status.interface} lanIP={overview?.status.lan_ip} healthByName={proxyHealth.byName} testing={proxyHealth.testing} onHealthTest={proxyHealth.test} onChanged={async () => { await onChanged(); await proxyHealth.refresh() }} onPolicies={() => onNavigate('policies')} onOpenConnections={onOpenConnections ? () => onOpenConnections('gateway-local') : undefined} onSuggestConnectionRefresh={onSuggestConnectionRefresh} />
-    </section>
+    </section></details>
     {document ? <>
-      <RegistrationPanel key={registrationSeed ? `edit-${registrationSeed.token}` : 'new'} initialDraft={registrationSeed?.draft} open={registrationOpen} onToggle={() => { setRegistrationOpen(value => !value); setRegistrationSeed(null) }} onRefresh={refreshDeviceObservation} topology={overview?.topology} routerBypass={routerBypass} routerBypassReady={routerBypassReady} onNetworkSettings={() => onNavigate('network')} leases={overview?.leases?.length ? overview.leases : data?.leases ?? []} observed={data?.observed_devices ?? []} observationError={data?.observation_error} policy={policy} candidates={candidates} displayCandidate={displayCandidate} onPolicyChange={setPolicy} onRegistered={id => { setSelectedDeviceID(id); setDeviceSearch(''); setAttentionOnly(false); setRuleLibraryTab('device_routes'); setRegistrationOpen(false); setRegistrationSeed(null); setMessage(t('设备已加入本地草稿；保存后才会写入 desired 配置。')) }} />
+      <RegistrationPanel key={registrationSeed ? `edit-${registrationSeed.token}` : 'new'} initialDraft={registrationSeed?.draft} open={registrationOpen} onToggle={() => { setRegistrationOpen(value => !value); setRegistrationSeed(null) }} onRefresh={refreshDeviceObservation} topology={overview?.topology} routerBypass={routerBypass} routerBypassReady={routerBypassReady} onNetworkSettings={() => onNavigate('network')} leases={overview?.leases?.length ? overview.leases : data?.leases ?? []} observed={data?.observed_devices ?? []} observationError={data?.observation_error} policy={policy} candidates={candidates} displayCandidate={displayCandidate} onPolicyChange={setPolicy} onRegistered={id => { setDetail(true); setSelectedDeviceID(id); setDeviceSearch(''); setAttentionOnly(false); setRuleLibraryTab('device_routes'); setRegistrationOpen(false); setRegistrationSeed(null); setMessage(t('设备已加入本地草稿；保存后才会写入 desired 配置。')) }} />
       <section className="rule-library device-workspace" aria-label={t('设备工作台')}>
         <div className="rule-library-tabs workbench-tabs" role="tablist" aria-label={t('设备与规则')}>
           {tabs.map((tab, index) => <button key={tab.id} id={`workbench-tab-${tab.id}`} type="button" role="tab" tabIndex={ruleLibraryTab === tab.id ? 0 : -1} aria-selected={ruleLibraryTab === tab.id} aria-controls={`workbench-panel-${tab.id}`} onClick={() => setRuleLibraryTab(tab.id)} onKeyDown={event => {
@@ -321,12 +329,16 @@ export function DevicesPage({ overview, onChanged, onNavigate, onDirtyChange, on
           {ruleLibraryTab === 'rule_sets' && <RuleSetLibrary policy={policy} onPolicyChange={setPolicy} />}
           {ruleLibraryTab === 'templates' && <TemplateLibrary policy={policy} onPolicyChange={setPolicy} onUseTemplate={useTemplate} />}
           {ruleLibraryTab === 'device_routes' && <>
-            <div className="device-workbench-toolbar">
+            {mobile && (!detail||!views.length) && <MobileDevices items={views.map(view=>{
+              const device=view.desired??view.applied!;const attention=Boolean(needsAttention(view))
+              return {id:device.id,name:view.desired?displayDeviceName(view.desired):device.id,mac:device.mac,ip:device.ipv4,attention,detail:attention?t('需关注'):view.desired?routeModeLabel(desiredGatewayTarget(view.desired)==='upstream_router'?'upstream_router':desiredEgressMode(view.desired)):deviceStateLabel(view.state)}
+            })} select={selectDevice} register={row=>{setRegistrationSeed(current=>({token:(current?.token??0)+1,draft:{id:'',name:row.name||row.hostname||'',ipv4:row.ip,mac:row.mac||'',profile:'',gateway_target:'opensurge',egress_mode:'inherit_global'}}));setRegistrationOpen(true)}}/>}
+            {!mobile && <div className="device-workbench-toolbar">
               <label className="device-search"><span aria-hidden="true">⌕</span><input type="search" aria-label={t('搜索设备、IP 或 MAC')} placeholder={t('搜索设备、IP 或 MAC')} value={deviceSearch} onChange={event => setDeviceSearch(event.target.value)} /></label>
               <div><span>{t('{{count}} 台设备', { count: views.length })}</span><button type="button" aria-pressed={attentionOnly} onClick={() => setAttentionOnly(value => !value)}>{t('需关注 {{count}}', { count: views.filter(needsAttention).length })}</button></div>
-            </div>
-            {views.length ? <div className="device-workbench">
-              <nav className="device-workbench-list" aria-label={t('下游设备')}>
+            </div>}
+            {views.length ? <div className="device-workbench" hidden={mobile&&!detail}>
+              {!mobile && <nav className="device-workbench-list" aria-label={t('下游设备')}>
                 {filteredViews.map(view => {
                   const device = view.desired ?? view.applied!
                   const identity = view.applied ? deviceIdentity(view.applied, overview?.topology, data?.leases ?? [], data?.observed_devices ?? [], [...policy.devices, ...(data?.applied_devices ?? [])]) : null
@@ -336,8 +348,10 @@ export function DevicesPage({ overview, onChanged, onNavigate, onDirtyChange, on
                   </button>
                 })}
                 {!filteredViews.length && <Empty text={t('没有符合条件的设备')} />}
-              </nav>
+              </nav>}
               <div className="device-workbench-detail" id="selected-device-detail">
+              {mobile&&<button className="os-back" onClick={()=>{setDetail(false);window.scrollTo({top:0})}}>‹ {t('设备列表')}</button>}
+              {mobile && onProtection && selectedView?.applied?.ipv4 && <button className="m-link" onClick={()=>onProtection(selectedView.applied!.ipv4)}>{t('广告防护')} · {selectedView.applied.ipv4} →</button>}
               {selectedView ? <DeviceCard editableSlots={selectedView.desired ? [...(desiredEgressMode(selectedView.desired) !== 'inherit_global' ? ['default'] : []), ...(resolveProfile(policy, selectedView.desired.profile).rules ?? []).map(rule => rule.id)] : []} onEditCandidates={slot => routeEditorRef.current?.editCandidates(slot)} onViewConnections={onOpenConnections ? () => onOpenConnections(`device:${selectedView.applied?.id ?? selectedView.desired?.id}`) : undefined} key={activeDeviceID} view={selectedView} running={overview?.status.gateway === 'running'} topology={overview?.topology} lanPrefix={data?.lan_prefix ?? ''} routerBypass={routerBypass} routerBypassReady={routerBypassReady} onNetworkSettings={() => onNavigate('network')} leases={data?.leases ?? []} observed={data?.observed_devices ?? []} identityOwners={[...policy.devices, ...(data?.applied_devices ?? [])]} observationError={data?.observation_error} identityBusy={rebinding} hasDraft={dirty} onRefreshIdentity={refreshDeviceObservation} groups={groups} healthByName={proxyHealth.byName} healthTesting={proxyHealth.testing} onHealthTest={proxyHealth.test} onEditIdentity={() => selectedView.desired && editDeviceIdentity(selectedView.desired.id)} onRemove={() => selectedView.desired && removeDevice(selectedView.desired.id)} onUseObservedIdentity={(request, name) => void applyObservedIdentity(request, name)} onRouteModeChange={mode => {
               if (!selectedView.desired) return
               const next = copyPolicy(policy)

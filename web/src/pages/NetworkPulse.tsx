@@ -50,7 +50,15 @@ export function NetworkPulse({
         {series.map((key) => (
           <button key={key} aria-pressed={metric === key} onClick={() => setMetric(key)}>
             <small>{key === 'download' ? `↓ ${t('下载')}` : `↑ ${t('上传')}`}</small>
-            <strong>{available && latest ? formatRate(latest[key]) : '—'}</strong>
+            <strong>
+              {available && latest ? (
+                <>
+                  {formatRate(latest[key]).split(' ')[0]} <span>{formatRate(latest[key]).split(' ')[1]}</span>
+                </>
+              ) : (
+                '—'
+              )}
+            </strong>
           </button>
         ))}
         {open && (

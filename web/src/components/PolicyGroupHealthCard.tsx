@@ -1,3 +1,4 @@
+import { ChevronRight, Sparkles, Globe, Play, MonitorSmartphone, Gauge } from 'lucide-react'
 import { Sheet } from './FnosShell'
 import { useCompactLayout } from '../hooks/useCompactLayout'
 import { useMemo, useState } from 'react'
@@ -31,6 +32,7 @@ export function PolicyGroupHealthCard({
   articleRef,
   navigationActive = false,
 }: PolicyGroupHealthCardProps) {
+  const [filter, setFilter] = useState('')
   const [open, setOpen] = useState(false)
   const mobile = useCompactLayout() && import.meta.env.MODE === 'fnos'
   const [switching, setSwitching] = useState('')
@@ -57,6 +59,12 @@ export function PolicyGroupHealthCard({
     }
   }
 
+  const matching =
+    mobile && filter.trim()
+      ? options.filter((x) =>
+          policyMemberLabel(x.name, healthByName.get(x.key)).toLowerCase().includes(filter.trim().toLowerCase()),
+        )
+      : options
   const nodes = (
     <>
       {manual && members.some((member) => member.shadowed) && (
@@ -68,7 +76,7 @@ export function PolicyGroupHealthCard({
         </div>
       )}
       <div className="proxy-node-grid">
-        {options.map(({ name: option, key, selected, shadowed }) => {
+        {matching.map(({ name: option, key, selected, shadowed }) => {
           const health = healthByName.get(key)
           const label = policyDisplayName(option, health)
           const provider = health?.probe_id && health.provider
@@ -107,9 +115,72 @@ export function PolicyGroupHealthCard({
           )
         })}
       </div>
-      {!options.length && <Empty text={t('这个策略组中没有匹配的节点')} />}
+      {!matching.length && <Empty text={t('这个策略组中没有匹配的节点')} />}
     </>
   )
+  if (mobile) {
+    const selected = healthByName.get(group.selected_probe_id || group.selected)
+    const Icon = group.name.startsWith('device/')
+      ? MonitorSmartphone
+      : /gpt|claude|antigravity|\bai\b/i.test(group.name)
+        ? Sparkles
+        : /流媒体|netflix|youtube|disney|影音/i.test(group.name)
+          ? Play
+          : Globe
+    return (
+      <article ref={articleRef} className="m-policy">
+        <button
+          className="m-row"
+          onClick={() => {
+            setFilter('')
+            setOpen(true)
+          }}
+        >
+          <span className="m-icon">
+            <Icon size={18} />
+          </span>
+          <span className="m-fill">
+            <strong>{groupDisplayName}</strong>
+            <small>{group.selected ? policyMemberLabel(group.selected, selected) : t('未选择')}</small>
+          </span>
+          {selected?.delay_ms && selected.status === 'reachable' ? (
+            <b className="m-delay">{selected.delay_ms} ms</b>
+          ) : (
+            <small>
+              {options.length} {t('个出口')}
+            </small>
+          )}
+          <ChevronRight size={16} />
+        </button>
+        {open && (
+          <Sheet title={groupDisplayName} close={() => setOpen(false)}>
+            <div className="m-between">
+              <small>
+                {manual ? t('选择节点') : t('自动策略组')} · {reachable}/{probeable.length} {t('可达')}
+              </small>
+              <button
+                className="m-action"
+                disabled={!probeable.length || probeable.some((x) => testing.has(x))}
+                onClick={() => void onTest(probeable)}
+              >
+                <Gauge size={16} />
+                {t('检测本组')}
+              </button>
+            </div>
+            <input
+              className="m-search"
+              type="search"
+              aria-label={t('搜索节点')}
+              placeholder={t('搜索节点')}
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            />
+            {nodes}
+          </Sheet>
+        )}
+      </article>
+    )
+  }
   return (
     <article className={`policy-health-group ${navigationActive ? 'is-nav-active' : ''}`} ref={articleRef}>
       <header className="policy-group-head">
@@ -142,20 +213,7 @@ export function PolicyGroupHealthCard({
           </button>
         </div>
       </header>
-      {mobile && manual && options.length ? (
-        <>
-          <button type="button" className="os-pick" onClick={() => setOpen(true)}>
-            {t('选择节点')} · {options.length}
-          </button>
-          {open && (
-            <Sheet title={groupDisplayName} close={() => setOpen(false)}>
-              {nodes}
-            </Sheet>
-          )}
-        </>
-      ) : (
-        nodes
-      )}
+      {nodes}
     </article>
   )
 }

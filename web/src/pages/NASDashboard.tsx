@@ -1,3 +1,5 @@
+import { useCompactLayout } from '../hooks/useCompactLayout'
+import { Activity, Globe, Network, Layers, ChevronRight } from 'lucide-react'
 import { MonitorSmartphone, ShieldCheck, Wifi } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, request } from '../api'
@@ -26,6 +28,7 @@ type Stats = {
 }
 type Info = { ai?: AI; report?: Report; bark?: Bark; stats?: Stats }
 type Area =
+  | 'sources'
   | 'network'
   | 'checkup'
   | 'ai-health'
@@ -170,6 +173,7 @@ function Delivery({ report }: { report?: Report }) {
 }
 
 export function NASDashboard({ overview, go, refresh, onOpenConnections }: Props) {
+  const mobile = useCompactLayout() && import.meta.env.MODE === 'fnos'
   const { traffic, history, error } = useDeviceTraffic()
   const [info, setInfo] = useState<Info>({})
   const [busy, setBusy] = useState<Action>()
@@ -277,13 +281,49 @@ export function NASDashboard({ overview, go, refresh, onOpenConnections }: Props
     <div className="nd">
       <header className="nd-head">
         <div>
-          <h1>{t('家庭网络总览')}</h1>
+          <h1>{t(mobile ? '家庭网络' : '家庭网络总览')}</h1>
           <small>
-            {t('网关运行时间')} ·{' '}
+            {t(mobile && overview?.topology === 'same_lan' ? '旁路由模式' : '网关运行时间')} ·{' '}
             {running && stats?.started ? duration(Math.max(0, stats.at / 1000 - stats.started)) : '—'}
           </small>
         </div>
-        <Wifi className="os-router" size={44} aria-hidden="true" />
+        {mobile ? (
+          <svg className="m-router" viewBox="0 0 120 84" fill="none" aria-hidden="true">
+            <defs>
+              <linearGradient id="edge" x2=".2" y2="1">
+                <stop stopColor="#d2e6ff" />
+                <stop offset="1" stopColor="#749be7" />
+              </linearGradient>
+              <linearGradient id="lid" x2="1" y2="1">
+                <stop stopColor="white" />
+                <stop offset="1" stopColor="#d7e7ff" />
+              </linearGradient>
+            </defs>
+            <ellipse cx="61" cy="69" rx="49" ry="11" fill="var(--blue)" opacity=".09" />
+            <ellipse cx="61" cy="67" rx="39" ry="8" fill="var(--blue)" opacity=".15" />
+            <path
+              d="M19 47Q19 43 29 41L90 41Q102 42 102 48V59Q102 65 90 66L63 71Q58 72 52 71L29 66Q19 64 19 59Z"
+              fill="url(#edge)"
+            />
+            <path
+              d="M26 42 52 36Q61 34 70 36L96 42Q110 46 96 51L68 58Q58 60 49 57L26 51Q12 47 26 42Z"
+              fill="url(#lid)"
+              stroke="#fff"
+            />
+            <ellipse cx="60" cy="46" rx="19" ry="5" fill="#cee0fd" />
+            <path
+              d="M37 16Q60-2 83 16M44 24Q60 11 76 24M52 32Q60 25 68 32"
+              stroke="var(--blue)"
+              strokeWidth="5"
+              strokeLinecap="round"
+            />
+            <circle cx="60" cy="40" r="3" fill="var(--blue)" />
+            <path d="m29 57 12 3" stroke="#6285cc" strokeWidth="2" strokeLinecap="round" />
+            <circle cx="86" cy="59" r="2.5" fill="#087859" />
+          </svg>
+        ) : (
+          <Wifi className="os-router" size={44} aria-hidden="true" />
+        )}
       </header>
       {overview?.warnings.map((x) => (
         <div className="notice warn" key={x}>
@@ -335,14 +375,60 @@ export function NASDashboard({ overview, go, refresh, onOpenConnections }: Props
             </button>
           </div>
         </div>
-        <div className="nd-gateway">
-          <header>
-            <h2>{t('网关状态')}</h2>
-            <button onClick={() => go('checkup')}>{t('网络体检')} →</button>
-          </header>
-          <GatewayHealthCard overview={overview} nas />
-        </div>
+        {mobile && (
+          <section className="m-health section">
+            <header>
+              <h2>{t('网关状态')}</h2>
+              <button onClick={() => go('checkup')}>{t('网络体检')} →</button>
+            </header>
+            {(
+              [
+                [Activity, '代理内核', st?.mihomo?.split(' (')[0], 'diagnostics'],
+                [Globe, 'DNS', st?.dhcp, 'network'],
+                [Network, 'TUN', st?.tun, 'connectivity'],
+                [
+                  Layers,
+                  '订阅节点',
+                  overview ? String(feeds.reduce((sum, p) => sum + p.proxy_count, 0)) : undefined,
+                  'sources',
+                ],
+              ] as const
+            ).map(([Icon, label, text, to]) => (
+              <button className="m-row" key={label} onClick={() => go(to)}>
+                <span className="m-icon">
+                  <Icon size={17} />
+                </span>
+                <strong>{t(label)}</strong>
+                <small>{text ? t(text === 'running' ? '正在运行' : text === 'ready' ? '就绪' : text) : '—'}</small>
+                <ChevronRight size={15} />
+              </button>
+            ))}
+          </section>
+        )}
+        {!mobile && (
+          <div className="nd-gateway">
+            <header>
+              <h2>{t('网关状态')}</h2>
+              <button onClick={() => go('checkup')}>{t('网络体检')} →</button>
+            </header>
+            <GatewayHealthCard overview={overview} nas />
+          </div>
+        )}
       </div>
+      {mobile && (
+        <section className="section m-ai">
+          {heading('AI 服务', 'ai-health')}
+          <ServiceRows ai={ai} />
+        </section>
+      )}
+      {mobile && (
+        <details className="section m-more">
+          <summary>
+            {t('接管模式')} · {t('配置状态')}
+          </summary>
+          <GatewayHealthCard overview={overview} nas />
+        </details>
+      )}
       <div className="nd-actions">
         <button
           disabled={!st || (!running && st.gateway !== 'stopped' && st.runtime_state !== 'interrupted')}
@@ -369,10 +455,12 @@ export function NASDashboard({ overview, go, refresh, onOpenConnections }: Props
       {feedback && <div role="status">{feedback}</div>}
       <DomainLookup />
       <div className="nd-grid">
-        <section className="section">
-          {heading('AI 服务', 'ai-health')}
-          <ServiceRows ai={ai} />
-        </section>
+        {!mobile && (
+          <section className="section">
+            {heading('AI 服务', 'ai-health')}
+            <ServiceRows ai={ai} />
+          </section>
+        )}
         <section className="section">
           {heading('订阅与节点', 'diagnostics')}
           {feeds.map((p) => (

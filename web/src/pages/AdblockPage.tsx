@@ -1,3 +1,7 @@
+import { useCompactLayout } from '../hooks/useCompactLayout'
+import { Sheet } from '../components/FnosShell'
+import { SlidersHorizontal, Timer, ListChecks, ShieldCheck, ChevronRight, Check } from 'lucide-react'
+import * as Switch from '@radix-ui/react-switch'
 import { useEffect, useRef, useState } from 'react'
 import { api, request, RequestError } from '../api'
 import { PageHeader } from '../components/Common'
@@ -45,13 +49,15 @@ function rank(rows: Hit[], field: 'domain' | 'ip') {
     .slice(0, 5)
 }
 function Trend({ data }: { data: Status }) {
+  const [day, setDay] = useState('')
   const points = data.dates.map((date) => ({ date, n: data.history.days?.[date] ?? 0 }))
+  const chosen = points.find((p) => p.date === day) ?? points[6]
   const max = Math.max(1, ...points.map((p) => p.n))
   return (
     <section className="section ad-summary">
       <div>
-        <small>{t('今日拦截')}</small>
-        <strong>{points[6].n.toLocaleString()}</strong>
+        <small>{chosen === points[6] ? t('今日拦截') : chosen.date}</small>
+        <strong>{chosen.n.toLocaleString()}</strong>
         <p>
           {t('昨日')} · {points[5].n.toLocaleString()}
         </p>
@@ -61,7 +67,21 @@ function Trend({ data }: { data: Status }) {
       </div>
       <div className="ad-trend" role="group" aria-label={t('近七天拦截次数')}>
         {points.map(({ date, n }) => (
-          <div key={date} tabIndex={0} title={`${date} · ${n}`} aria-label={`${date} · ${n}`}>
+          <div
+            key={date}
+            role="button"
+            aria-pressed={chosen.date === date}
+            onClick={() => setDay(date)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                setDay(date)
+              }
+            }}
+            tabIndex={0}
+            title={`${date} · ${n}`}
+            aria-label={`${date} · ${n}`}
+          >
             <b>{n}</b>
             <span>
               <i style={{ height: `${(n * 100) / max}%` }} />
@@ -73,12 +93,16 @@ function Trend({ data }: { data: Status }) {
     </section>
   )
 }
-export function AdblockPage() {
+export function AdblockPage({device=''}:{device?:string}={}) {
+  const mobile = useCompactLayout() && import.meta.env.MODE === 'fnos'
+  const [panel, setPanel] = useState('')
+  const [hit, setHit] = useState<Hit>()
+  const [full, setFull] = useState(false)
   const [data, setData] = useState<Status>()
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [offline, setOffline] = useState(false)
-  const [section, setSection] = useState(0)
+  const [section, setSection] = useState(device?2:0)
   const [query, setQuery] = useState('')
   const [source, setSource] = useState('')
   const [date, setDate] = useState('')
@@ -230,7 +254,7 @@ export function AdblockPage() {
       [r.domain, r.ip, devices[r.ip]].some((x) => x?.toLowerCase().includes(query.toLowerCase())),
   )
   const level = presets.findIndex((p) => p.length === a.sources.length && p.every((id) => a.sources.includes(id)))
-  const addresses = [...new Set([...Object.keys(devices), ...Object.keys(a.devices)])].filter(Boolean)
+  const addresses = [...new Set([device,...Object.keys(devices), ...Object.keys(a.devices)])].filter(Boolean)
   function setDevice(address: string, mode: string) {
     const next = { ...a!.devices }
     if (mode) next[address] = mode
@@ -239,91 +263,282 @@ export function AdblockPage() {
   }
   return (
     <>
-      {header}
+      {mobile ? (
+        <div className="m-heading">
+          <div>
+            <h1>{t('广告防护')}</h1>
+            <small>
+              {t(paused ? '已暂停' : a.enabled ? '已开启' : '已关闭')} · {t(levels[level < 0 ? 3 : level])}
+            </small>
+          </div>
+          <Switch.Root
+            className="os-switch"
+            aria-label={t('全局广告过滤')}
+            checked={a.enabled}
+            disabled={busy}
+            onCheckedChange={(enabled) => void save({ enabled })}
+          >
+            <Switch.Thumb />
+          </Switch.Root>
+        </div>
+      ) : (
+        header
+      )}
       <div className="ad-center">
         {(!data.active || offline) && (
           <div className="notice warn" role="alert">
             {t(offline ? '暂时无法连接控制服务。' : '未检测到可用的广告规则入口，请检查网关和内核。')}
           </div>
         )}
-        <section className="section ad-controls">
-          <div className="ad-flex">
-            <label>
-              <input
-                type="checkbox"
-                checked={a.enabled}
-                disabled={busy}
-                onChange={() => void save({ enabled: !a.enabled })}
-              />
-              {t('全局广告过滤')}
-            </label>
-            <span className="pill">{t(paused ? '已暂停' : a.enabled ? '已开启' : '已关闭')}</span>
-            <span className="ad-space" />
-            {paused ? (
-              <>
-                <small>
-                  {t('自动恢复')} · {when(a.pause)}
-                </small>
-                <button disabled={busy} onClick={() => void save({ pause: 0 })}>
-                  {t('立即恢复')}
-                </button>
-              </>
-            ) : (
-              <>
-                <select aria-label={t('暂停时长')} value={pause} onChange={(e) => setPause(+e.target.value)}>
-                  {[5, 15, 30, 60].map((n) => (
-                    <option value={n} key={n}>
-                      {n} {t('分钟')}
-                    </option>
-                  ))}
-                </select>
-                <button disabled={busy} onClick={() => void save({ pause: data.now + pause * 60 })}>
-                  {t('临时暂停')}
-                </button>
-              </>
-            )}
-          </div>
-          <div className="ad-flex ad-levels">
-            {levels.map((x, i) => (
+        {mobile ? (
+          <>
+            <Trend data={data} />
+            <section className="m-list">
+              <button className="m-row" onClick={() => setPanel('过滤模式')}>
+                <span className="m-icon">
+                  <SlidersHorizontal size={18} />
+                </span>
+                <strong>{t('过滤模式')}</strong>
+                <small>{t(levels[level < 0 ? 3 : level])}</small>
+                <ChevronRight size={16} />
+              </button>
               <button
-                key={x}
-                disabled={busy}
-                aria-pressed={(level < 0 ? 3 : level) === i}
-                onClick={() => (i === 3 ? setSection(3) : void save({ sources: presets[i] }))}
+                className="m-row"
+                disabled={busy || (!a.enabled && !paused)}
+                onClick={() => (paused ? void save({ pause: 0 }) : setPanel('临时暂停'))}
               >
-                {t(x)}
+                <span className="m-icon tone-notifications">
+                  <Timer size={18} />
+                </span>
+                <strong>{t(paused ? '立即恢复' : '临时暂停')}</strong>
+                <small>{paused ? when(a.pause) : `${pause} ${t('分钟')}`}</small>
+                <ChevronRight size={16} />
+              </button>
+              <button className="m-row" onClick={() => setSection(1)}>
+                <span className="m-icon tone-checkup">
+                  <ListChecks size={18} />
+                </span>
+                <strong>{t('黑白名单')}</strong>
+                <small>{a.entries.length}</small>
+                <ChevronRight size={16} />
+              </button>
+            </section>
+            {panel && (
+              <Sheet title={t(panel)} close={() => setPanel('')}>
+                <div className="m-list">
+                  {panel === '过滤模式'
+                    ? levels.map((l, i) => (
+                        <button
+                          key={l}
+                          className="m-row"
+                          disabled={busy}
+                          onClick={() => {
+                            setPanel('')
+                            if (i === 3) setSection(3)
+                            else void save({ sources: presets[i] })
+                          }}
+                        >
+                          <span className="m-fill">
+                            <strong>{t(l)}</strong>
+                            <small>
+                              {
+                                [
+                                  'MetaCubeX',
+                                  'MetaCubeX + anti-AD',
+                                  'MetaCubeX + anti-AD + AdRules',
+                                  t('自定义规则源'),
+                                ][i]
+                              }
+                            </small>
+                          </span>
+                          {(level < 0 ? 3 : level) === i && <Check size={18} />}
+                        </button>
+                      ))
+                    : [5, 15, 30, 60].map((n) => (
+                        <button
+                          key={n}
+                          className="m-row"
+                          disabled={busy}
+                          onClick={() => {
+                            setPause(n)
+                            setPanel('')
+                            void save({ pause: data.now + n * 60 })
+                          }}
+                        >
+                          {n} {t('分钟')}
+                        </button>
+                      ))}
+                </div>
+                {panel === '过滤模式' && <p>{t('强力模式可能增加误拦截。首次启用的新规则源需等待下载。')}</p>}
+              </Sheet>
+            )}
+          </>
+        ) : (
+          <>
+            {' '}
+            <section className="section ad-controls">
+              <div className="ad-flex">
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={a.enabled}
+                    disabled={busy}
+                    onChange={() => void save({ enabled: !a.enabled })}
+                  />
+                  {t('全局广告过滤')}
+                </label>
+                <span className="pill">{t(paused ? '已暂停' : a.enabled ? '已开启' : '已关闭')}</span>
+                <span className="ad-space" />
+                {paused ? (
+                  <>
+                    <small>
+                      {t('自动恢复')} · {when(a.pause)}
+                    </small>
+                    <button disabled={busy} onClick={() => void save({ pause: 0 })}>
+                      {t('立即恢复')}
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <select aria-label={t('暂停时长')} value={pause} onChange={(e) => setPause(+e.target.value)}>
+                      {[5, 15, 30, 60].map((n) => (
+                        <option value={n} key={n}>
+                          {n} {t('分钟')}
+                        </option>
+                      ))}
+                    </select>
+                    <button disabled={busy} onClick={() => void save({ pause: data.now + pause * 60 })}>
+                      {t('临时暂停')}
+                    </button>
+                  </>
+                )}
+              </div>
+              <div className="ad-flex ad-levels">
+                {levels.map((x, i) => (
+                  <button
+                    key={x}
+                    disabled={busy}
+                    aria-pressed={(level < 0 ? 3 : level) === i}
+                    onClick={() => (i === 3 ? setSection(3) : void save({ sources: presets[i] }))}
+                  >
+                    {t(x)}
+                  </button>
+                ))}
+                <small>
+                  {level < 0
+                    ? t('自定义规则源')
+                    : ['MetaCubeX', 'MetaCubeX + anti-AD', 'MetaCubeX + anti-AD + AdRules'][level]}
+                </small>
+              </div>
+              <small>{t('强力模式可能增加误拦截。首次启用的新规则源需等待下载。')}</small>
+            </section>
+            <Trend data={data} />
+          </>
+        )}
+        {(!mobile || section !== 0 || full) && (
+          <>
+            {' '}
+            <div className="ad-flex ad-tabs">
+              {sections.map((x, i) => (
+                <button
+                  key={x}
+                  aria-pressed={section === i}
+                  onClick={() => {
+                    setSection(i)
+                    setNotice('')
+                  }}
+                >
+                  {t(x)}
+                  {i === 1 && ` · ${a.entries.length}`}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+        {mobile && section === 0 && !full && (
+          <div className="m-between">
+            <h2>{t('最近拦截')}</h2>
+            <button className="m-link" onClick={() => setFull(true)}>
+              {t('全部记录')} <ChevronRight size={15} />
+            </button>
+          </div>
+        )}
+        {mobile && section === 0 && !full && (
+          <div className="m-list">
+            {history.slice(0, 5).map((x, i) => (
+              <button key={i} className="m-row" onClick={() => setHit(x)}>
+                <span className="m-icon">
+                  <ShieldCheck size={18} />
+                </span>
+                <span className="m-fill">
+                  <strong>{x.domain}</strong>
+                  <small>
+                    {devices[x.ip] || x.ip} · {when(x.at)}
+                  </small>
+                </span>
+                <ChevronRight size={16} />
               </button>
             ))}
-            <small>
-              {level < 0
-                ? t('自定义规则源')
-                : ['MetaCubeX', 'MetaCubeX + anti-AD', 'MetaCubeX + anti-AD + AdRules'][level]}
-            </small>
+            {!history.length && <p>{t('暂无匹配的拦截记录')}</p>}
           </div>
-          <small>{t('强力模式可能增加误拦截。首次启用的新规则源需等待下载。')}</small>
-        </section>
-        <Trend data={data} />
-        <div className="ad-flex ad-tabs">
-          {sections.map((x, i) => (
-            <button
-              key={x}
-              aria-pressed={section === i}
-              onClick={() => {
-                setSection(i)
-                setNotice('')
-              }}
-            >
-              {t(x)}
-              {i === 1 && ` · ${a.entries.length}`}
-            </button>
-          ))}
-        </div>
+        )}
+        {mobile && hit && (
+          <Sheet title={t('拦截记录')} close={() => setHit(undefined)}>
+            <div className="m-list m-prefs">
+              <strong>{hit.domain}</strong>
+              <p>
+                {hit.ip} · {t(names[hit.source] ?? hit.source)}
+              </p>
+              <p>{t('域名级过滤。放行后继续按原有规则分流。')}</p>
+              <button
+                className="m-action"
+                disabled={busy}
+                onClick={() => {
+                  void release(hit.domain, 15)
+                  setHit(undefined)
+                }}
+              >
+                {t('放行 15 分钟')}
+              </button>{' '}
+              <button
+                className="m-action"
+                disabled={busy}
+                onClick={() => {
+                  void release(hit.domain, 0)
+                  setHit(undefined)
+                }}
+              >
+                {t('加入白名单')}
+              </button>
+            </div>
+          </Sheet>
+        )}
+        {mobile && section === 0 && !full && (
+          <div className="m-seg">
+            {[2, 3].map((i) => (
+              <button key={i} onClick={() => setSection(i)}>
+                {t(sections[i])}
+              </button>
+            ))}
+          </div>
+        )}
+        {mobile && (full || section !== 0) && (
+          <button
+            className="m-link"
+            onClick={() => {
+              setSection(0)
+              setFull(false)
+            }}
+          >
+            {t('返回防护概览')}
+          </button>
+        )}
         {notice && (
           <div role="status" className="notice">
             {t(notice)}
           </div>
         )}
-        <fieldset className="section ad-panel" disabled={busy}>
+        <fieldset hidden={mobile && section === 0 && !full} className="section ad-panel" disabled={busy}>
           {section === 0 && (
             <>
               <div className="ad-flex">

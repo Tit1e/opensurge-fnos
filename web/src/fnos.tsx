@@ -8,6 +8,7 @@ async function start() {
   activateLanguage(language)
   const { BrowserApp } = await import('./BrowserApp')
   await import('./fusion.css')
+  await import('./mobile-console.css')
   createRoot(document.getElementById('root')!).render(<StrictMode><BrowserApp /></StrictMode>)
 }
 

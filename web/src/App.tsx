@@ -41,7 +41,7 @@ import './mobile.css'
 import { FnosShell } from './components/FnosShell'
 import { Appearance } from './components/ui/Appearance'
 
-type Page = 'dashboard' | 'network' | 'sources' | 'devices' | 'policies' | 'connections' | 'connectivity' | 'ai-health' | 'notifications' | 'checkup' | 'backups' | 'updates' | 'adblock' | 'diagnostics'
+type Page = 'settings' | 'dashboard' | 'network' | 'sources' | 'devices' | 'policies' | 'connections' | 'connectivity' | 'ai-health' | 'notifications' | 'checkup' | 'backups' | 'updates' | 'adblock' | 'diagnostics'
 
 // 编译期剔除桌面控件，通用构建仍按会话判断。
 const fnosBuild = import.meta.env.MODE === 'fnos'
@@ -63,7 +63,7 @@ const nav = [
   { id: 'diagnostics', label: '诊断', icon: '⌘' },
 ] as const satisfies ReadonlyArray<{ id: Page; label: string; icon: string }>
 
-function visibleNav() { return isNASBrowser() ? nav : nav.filter(item => item.id !== 'ai-health' && item.id !== 'notifications' && item.id !== 'checkup' && item.id !== 'backups' && item.id !== 'updates' && item.id !== 'adblock') }
+function visibleNav() { return fnosBuild ? [...nav, { id: 'settings', label: '设置', icon: '' } as const] : isNASBrowser() ? nav : nav.filter(item => item.id !== 'ai-health' && item.id !== 'notifications' && item.id !== 'checkup' && item.id !== 'backups' && item.id !== 'updates' && item.id !== 'adblock') }
 
 function currentPage(): Page {
   const candidate = window.location.pathname.split('/').filter(Boolean)[0] as Page | undefined
@@ -80,8 +80,10 @@ export function App() {
   const [error, setError] = useState('')
   const [authenticationRequired, setAuthenticationRequired] = useState(false)
   const [theme, setTheme, preference, setPreference] = useTheme()
-  const [quickSettingsOpen, setQuickSettingsOpen] = useState(fnosBuild && window.matchMedia?.('(max-width: 900px)').matches === true)
+  const [quickSettingsOpen, setQuickSettingsOpen] = useState(false)
   const { language, languageChanging, changeLanguage, beginLanguageRefresh } = useInterfaceLanguage(setError)
+  const [adDevice,setAdDevice] = useState('')
+  useEffect(()=>{ if(page!=='adblock')setAdDevice('') },[page])
   const [devicesDirty, setDevicesDirty] = useState(false)
   const [sourcesDirty, setSourcesDirty] = useState(false)
   const [connectionsView, setConnectionsView] = useState<ConnectionsViewState>(initialConnectionsView)
@@ -305,7 +307,10 @@ export function App() {
   const displayDetail = overviewConnection === 'connected' ? gatewayStatusDetail(overview?.presentation, overview?.drift, overview?.status.gateway) : ''
 
   const Shell = fnosBuild ? FnosShell<Page> : AppShell<Page>
-  return <Shell theme={theme} onTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} page={page} nav={visibleNav()} status={displayState} statusLabel={displayLabel} onNavigate={go} footer={<div className="sidebar-footer">
+  const languageControl = <LanguageSelector language={language} changing={languageChanging} onChange={next => { void changeLanguage(next).then(changed => { if (changed) void refresh() }) }} />
+  const appearanceControl = <Appearance preference={preference} change={setPreference} theme={theme}/>
+  const sessionControl = !isDesktop() && isRemoteLANBrowser() ? <LANSessionControls /> : null
+  return <Shell settings={{languageControl,appearanceControl,sessionControl,core:overview?.status.mihomo}} theme={theme} onTheme={() => setTheme(theme === 'dark' ? 'light' : 'dark')} page={page} nav={visibleNav()} status={displayState} statusLabel={displayLabel} onNavigate={go} footer={<div className="sidebar-footer">
       <button type="button" className="sidebar-status" aria-label={t('快捷设置：{{status}}', { status: displayLabel })} aria-expanded={quickSettingsOpen} aria-controls="sidebar-quick-settings" onClick={() => setQuickSettingsOpen(open => !open)}><StatusDot status={displayState} /><span className="sidebar-status-copy"><strong>{displayLabel}</strong>{displayDetail && <small className="sidebar-status-detail">{displayDetail}</small>}<small>{[import.meta.env.VITE_OPENSURGE_RELEASE_TAG, releaseCodename(import.meta.env.VITE_OPENSURGE_RELEASE_TAG)].filter(Boolean).join(' ')}</small></span><svg className="sidebar-status-gear" viewBox="0 0 24 24" aria-hidden="true"><path fillRule="evenodd" d="M10 3h4l.5 2.3 1.3.8 2.2-.7 2 3.4-1.7 1.6v3.2l1.7 1.6-2 3.4-2.2-.7-1.3.8L14 21h-4l-.5-2.3-1.3-.8-2.2.7-2-3.4 1.7-1.6v-3.2L4 8.8l2-3.4 2.2.7 1.3-.8L10 3Zm5 9a3 3 0 1 0-6 0 3 3 0 0 0 6 0Z" /></svg></button>
       <div className={`sidebar-settings-reveal ${quickSettingsOpen ? 'expanded' : ''}`} id="sidebar-quick-settings" aria-hidden={!quickSettingsOpen} inert={!quickSettingsOpen}><div className="sidebar-settings-inner"><div className="sidebar-controls">
         {!fnosBuild && !isNASBrowser() && <>
@@ -315,13 +320,13 @@ export function App() {
         </label>
         {overview?.sleep_prevention?.error && <small className="sidebar-control-error" role="status">{overview.sleep_prevention.error}</small>}
         </>}
-        <LanguageSelector language={language} changing={languageChanging} onChange={next => { void changeLanguage(next).then(changed => { if (changed) void refresh() }) }} />
-        {fnosBuild ? <Appearance preference={preference} change={setPreference} theme={theme}/> : <label className="sidebar-control-row sidebar-switch">
+        {languageControl}
+        {fnosBuild ? appearanceControl : <label className="sidebar-control-row sidebar-switch">
           <span className="sidebar-control-copy"><strong>{t('深色模式')}</strong></span>
           <input type="checkbox" checked={theme === 'dark'} onChange={event => setTheme(event.target.checked ? 'dark' : 'light')} />
         </label>}
         {!fnosBuild && isDesktop() && <button type="button" className="sidebar-control-row desktop-settings-link" onClick={() => { void desktopAction('show-settings').catch(cause => setError(cause instanceof Error ? cause.message : String(cause))) }}><span className="sidebar-control-copy"><strong>{t('设置…')}</strong></span><kbd>⌘,</kbd></button>}
-        {!isDesktop() && isRemoteLANBrowser() && <LANSessionControls />}
+        {sessionControl}
       </div></div></div>
       </div>} overlays={<>
         {!authenticationRequired && <div className="bottom-right-stack">
@@ -345,13 +350,13 @@ export function App() {
               setSourcesNavigationRequest(request => request + 1)
             }} />}
             {page === 'sources' && <SourcesPage overview={overview} onChanged={refresh} onNotify={notify} onOpenNetwork={target => go('network', target)} navigationRequest={sourcesNavigationRequest} onDirtyChange={setSourcesDirty} />}
-            {page === 'devices' && <DevicesPage overview={overview} onOpenConnections={openConnections} onChanged={refresh} onNavigate={go} onDirtyChange={setDevicesDirty} onNotify={notify} onSuggestConnectionRefresh={suggestConnectionRefresh} />}
+            {page === 'devices' && <DevicesPage onProtection={ip=>{if(go('adblock'))setAdDevice(ip)}} overview={overview} onOpenConnections={openConnections} onChanged={refresh} onNavigate={go} onDirtyChange={setDevicesDirty} onNotify={notify} onSuggestConnectionRefresh={suggestConnectionRefresh} />}
             {page === 'policies' && <PoliciesPage overview={overview} onChanged={refresh} onSuggestConnectionRefresh={suggestConnectionRefresh} viewState={policiesViewState} onViewStateChange={updatePoliciesViewState} restoreScrollY={policiesScrollPosition.current} onScrollPositionChange={updatePoliciesScrollPosition} />}
             {page === 'connections' && <ConnectionsPage overview={overview} view={connectionsView} onViewChange={changeConnectionsView} onOpenNetwork={() => go('network')} restoreScrollY={connectionsScroll.current} />}
             {page === 'checkup' && <CheckupPage />}
             {page === 'backups' && <BackupsPage />}
             {page === 'updates' && <UpdatesPage />}
-            {page === 'adblock' && <AdblockPage />}
+            {page === 'adblock' && <AdblockPage device={adDevice} />}
             {page === 'notifications' && <NotificationsPage />}
             {page === 'ai-health' && <AIHealthPage running={overview?.status.gateway === 'running' && overview.status.mihomo.startsWith('running')} />}
             {page === 'connectivity' && <ConnectivityPage overview={overview} onChanged={refresh} onOpenTunStack={() => go('network', 'tunStack')} />}
