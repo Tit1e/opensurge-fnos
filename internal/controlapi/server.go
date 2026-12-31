@@ -154,6 +154,9 @@ func New(options Options) (*Server, error) {
 		}
 		baseURL = trimmed
 		allowedHosts[strings.ToLower(parsed.Hostname())] = struct{}{}
+		if ip := tailscaleHost(configPath); ip != "" {
+			allowedHosts[ip] = struct{}{}
+		}
 	} else if host != "127.0.0.1" && host != "localhost" {
 		return nil, fmt.Errorf("control API must listen on loopback IPv4 unless BaseURL is set")
 	}

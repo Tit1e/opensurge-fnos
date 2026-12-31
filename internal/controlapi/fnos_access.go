@@ -4,7 +4,10 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/netip"
+	"os"
 	"path/filepath"
+	"strings"
 )
 
 func (c *lanAccessController) initialPasswordPath() string {
@@ -83,4 +86,22 @@ func (s *Server) handleNASDownload(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", `attachment; filename="opensurge-source.yaml"`)
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Write(data)
+}
+
+// 只授权单个 Host，不扩大直连免密网段。设置与主配置同卷，升级替换 Compose 时保留。
+func tailscaleHost(configPath string) string {
+	path := filepath.Join(filepath.Dir(configPath), "tailscale-host")
+	st, err := os.Lstat(path)
+	if err != nil || !st.Mode().IsRegular() || st.Mode().Perm()&0022 != 0 || st.Size() > 32 {
+		return ""
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	ip, err := netip.ParseAddr(strings.TrimSpace(string(data)))
+	if err != nil || !netip.MustParsePrefix("100.64.0.0/10").Contains(ip) {
+		return ""
+	}
+	return ip.String()
 }

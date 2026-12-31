@@ -97,6 +97,20 @@ func TestNASDirectLAN(t *testing.T) {
 		check(prefs, client, host, host, "", "", 401)
 	}
 	handler = open("192.168.3.0/24")
+	tsFile := filepath.Join(dir, "tailscale-host")
+	for _, v := range []string{"100.64.0.0/10", "100.64.0.9,100.64.0.8", "example.org", "100.64.0.9"} {
+		if err := os.WriteFile(tsFile, []byte(v+"\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		handler = open("")
+		want := 403
+		if v == "100.64.0.9" {
+			want = 401
+		}
+		check(prefs, "100.64.0.2:1234", "100.64.0.9:61767", "100.64.0.9:61767", "", "", want)
+		check(prefs, client, "100.64.0.9:61767", host, "", "", want)
+		check(prefs, client, "100.64.0.8:61767", host, "", "", 403)
+	}
 	check("/api/v1/checkup", client, host, host, "", "", 200)
 	for _, peer := range []string{client, "100.64.0.2:1234"} {
 		w := check(session, peer, host, host, "", "", 200)

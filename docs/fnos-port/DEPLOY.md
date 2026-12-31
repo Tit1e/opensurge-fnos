@@ -123,6 +123,7 @@ compose 需监听 `0.0.0.0`，且配置中 `gateway.lan_ip`（或环境变量
   控制面自动放行 Host `opensurge.<FNID>.fnos.net`，无需手写白名单。  
 - **其它自定义域名 / 反代**：设置 `OPENSURGE_BASE_URL`，或
   `OPENSURGE_ALLOWED_HOSTS`（逗号分隔）。
+- **Tailscale 访问**：支持此功能的控制服务启动时会读取 `config.yaml` 同目录的 `tailscale-host`。文件仅填写这台 NAS 的单个 Tailscale IPv4，建议 root 持有、0600。不要写网段、端口或域名。该选项不授予免密访问，不发布子网或出口。旧版 v0.4.8 仅使用环境变量；迁移后删除旧地址时还需同步清除环境变量并重建容器。
 
 > 上游默认只绑 loopback；本项目用可选 `BaseURL` 支持「控制面在 NAS、浏览器在
 > 另一台机器」。entrypoint 会从 `gateway.lan_ip` 自动推导 BaseURL。
