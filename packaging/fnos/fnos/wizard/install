@@ -4,7 +4,7 @@
         "items": [
             {
                 "type": "tips",
-                "helpText": "OpenSurge 以旁路由方式工作。网卡名 / 局域网 IP 已预填占位值；<b>若你未修改</b>，安装时会按飞牛网络设置同源数据自动探测（优先 NetworkManager / <code>nmcli</code>，其次 <code>ip</code> 路由）并替换。<b>若你改过</b>，则以你填写的为准。<br>可在「系统设置 → 网络设置」或终端 <code>nmcli device status</code> 确认。"
+                "helpText": "首次安装保留占位值时，按系统默认路由和实际 IPv4 归属选择网卡。使用 OVS 时请填写持有 NAS 地址的网卡，而非无地址的物理端口。保留数据重装时沿用主配置。"
             },
             {
                 "type": "text",

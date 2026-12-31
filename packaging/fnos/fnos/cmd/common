@@ -9,7 +9,7 @@
 # Deliberately self-contained: no dependency on any distributor's shared
 # framework, so the package builds from this repo alone.
 
-INST_ETC="/var/apps/${TRIM_APPNAME}/etc"
+INST_ETC="${TRIM_PKGETC:-/var/apps/${TRIM_APPNAME}/etc}"
 INST_VARIABLES="${INST_ETC}/installer-variables"
 
 # Wizard fields persisted across install -> upgrade/config so that an upgrade
@@ -64,7 +64,8 @@ load_variables_from_file() {
         esac
         key="${line%%=*}"
         value="${line#*=}"
-        [ -n "${key}" ] || continue
+        case "${key}" in wizard_port|wizard_interface|wizard_lan_ip) ;; *) continue ;; esac
+        if [ "${2:-}" = port-only ] && [ "${key}" != wizard_port ]; then continue; fi
         if [ -z "${!key:-}" ]; then
             export "${key}=${value}"
         fi
@@ -73,16 +74,16 @@ load_variables_from_file() {
 }
 
 save_wizard_variables() {
-    mkdir -p "${INST_ETC}" 2>/dev/null || true
-    local tmp="${INST_VARIABLES}.tmp"
-    : > "${tmp}" || return 0
+    mkdir -p "${INST_ETC}" || error_exit "无法创建向导设置目录。"
+    local tmp
+    tmp=$(mktemp "${INST_VARIABLES}.XXXXXX") || error_exit "无法创建向导设置临时文件。"
     local key
     for key in ${PERSISTED_WIZARD_KEYS}; do
         if [ -n "${!key:-}" ]; then
-            echo "${key}=${!key}" >> "${tmp}"
+            printf '%s=%s\n' "${key}" "${!key}" >> "${tmp}" || error_exit "无法写入向导设置。"
         fi
     done
-    mv -f "${tmp}" "${INST_VARIABLES}" 2>/dev/null || true
+    mv -f "${tmp}" "${INST_VARIABLES}" || error_exit "无法保存向导设置。"
     install_log "Saved wizard variables to ${INST_VARIABLES}"
     return 0
 }

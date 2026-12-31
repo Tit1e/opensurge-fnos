@@ -165,8 +165,8 @@ make control-build
 
 交付走 Docker 镜像 + 可选 fpk 包装：
 
-- 镜像：`ghcr.io/tit1e/opensurge-fnos:v0.3.10`（多架构）
-- 推镜像：`make docker-push-multiarch VERSION=v0.3.10`（调试用 `make docker-push-dev`）
+- 镜像：`ghcr.io/tit1e/opensurge-fnos:v0.3.11`（多架构）
+- 推镜像：`make docker-push-multiarch VERSION=v0.3.11`（调试用 `make docker-push-dev`）
 - 用户安装：见 [飞牛应用中心安装手册](docs/fnos-port/FPK-USER-GUIDE.md)
 - Compose 手工部署：见 [Docker 部署指南](docs/fnos-port/DEPLOY.md)
 

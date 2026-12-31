@@ -4,7 +4,7 @@
         "items": [
             {
                 "type": "tips",
-                "helpText": "修改端口后需要重启 OpenSurge 生效。网卡名 / 局域网 IP 若保持占位值 <code>eth0</code> / <code>192.168.1.20</code>，会按 NetworkManager / <code>nmcli</code>（与飞牛网络设置同源）重新自动探测并写回 config.yaml；改成你的实际值则覆盖。也可在 Web GUI「网络」页修改。"
+                "helpText": "只改端口时，网卡和 IP 均保持默认占位值即可，原网络配置会保留。修改网络时请填实际持有该地址的网卡和 IPv4；只填一项时须能唯一匹配。更改后请重启应用。"
             },
             {
                 "type": "text",

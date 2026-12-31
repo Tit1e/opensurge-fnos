@@ -12,4 +12,9 @@ if [ -r "${SVC_SETUP}" ]; then
     . "${SVC_SETUP}"
 fi
 
-load_variables_from_file "${INST_VARIABLES}"
+# 配置向导只提交端口时，未填写的网络字段不能被旧副本补成一次显式改网卡。
+if [ "$(basename "$0")" = config_callback ]; then
+    load_variables_from_file "${INST_VARIABLES}" port-only
+else
+    load_variables_from_file "${INST_VARIABLES}"
+fi
