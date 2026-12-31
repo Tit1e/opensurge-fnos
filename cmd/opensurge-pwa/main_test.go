@@ -22,7 +22,7 @@ func TestGateway(t *testing.T) {
 			w.WriteHeader(401)
 			return
 		}
-		fmt.Fprint(w, `<html><head><link rel="apple-touch-icon" href="/opensurge-icon.png" /></head></html>`)
+		fmt.Fprint(w, `<html><head><meta name="viewport" content="width=device-width, initial-scale=1.0" /><link rel="apple-touch-icon" href="/opensurge-icon.png" /></head></html>`)
 	}))
 	defer upstream.Close()
 	u, _ := url.Parse(upstream.URL)
@@ -48,6 +48,13 @@ func TestGateway(t *testing.T) {
 		}
 		if (w.Code == 200 || w.Code == 401) && w.Header().Get("Cache-Control") != "no-store" {
 			t.Error("cache policy")
+		}
+		if w.Code == 200 {
+			for _, marker := range []string{`content="black-translucent"`, `viewport-fit=cover`, `env(safe-area-inset-top`, `html[data-theme="dark"]`, `html[data-theme="light"]`} {
+				if !strings.Contains(w.Body.String(), marker) {
+					t.Errorf("missing iOS status bar marker %s", marker)
+				}
+			}
 		}
 		if w.Code == 200 && (!strings.Contains(w.Body.String(), "/pwa.js") || strings.Count(w.Body.String(), "apple-touch-icon") != 1) {
 			t.Error("missing PWA head")

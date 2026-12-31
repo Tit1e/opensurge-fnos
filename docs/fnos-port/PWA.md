@@ -2,6 +2,8 @@
 
 手机先连接同一 Tailnet，确认能解析 NAS 的 MagicDNS 完整域名。在 Safari 打开 `https://<设备完整域名>:8443/`，选择分享 → 添加到主屏幕。如果出现「作为 Web App 打开」，保持开启。旧 HTTP 快捷方式需重新添加。首次从图标打开可能需要重新登录。
 
+iPhone 独立窗口使用 `black-translucent`，顶部由网页绘制安全区底色，图标由 iOS 绘制。若旧图标仍沿用安装时的白色状态栏，先彻底关闭网页应用再打开。仍未变化时，在 Safari 重新添加主屏幕入口，确认能登录后再移除旧图标。
+
 ## 独立部署
 
 此入口独立于 FPK。需要 NAS 上的 OpenSurge 监听 61767，回环匿名访问 `/api/v1/overview` 必须返回 401。域名会随 HTTPS 证书进入公开证书透明度日志。管理员启用 MagicDNS 和 HTTPS Certificates 后，确认 8443、61768 空闲，检查 `tailscale serve status --json`，避免覆盖已有配置。以下命令使用飞牛应用的实际 tailscale 二进制和 socket，按安装卷调整。

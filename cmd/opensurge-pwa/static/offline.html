@@ -2,7 +2,7 @@
 <html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>OpenSurge 暂时离线</title>
     <style>
       body {
@@ -13,8 +13,8 @@
         min-height: 100dvh;
         place-items: center;
         text-align: center;
-        background: #f2f7f4;
-        color: #15372b;
+        background: #f2f5fa;
+        color: #14223a;
       }
       main {
         max-width: 22em;
@@ -28,14 +28,18 @@
         padding: 10px 24px;
         border: 0;
         border-radius: 14px;
-        background: #176044;
+        background: #225ac4;
         color: white;
       }
       @media (prefers-color-scheme: dark) {
         body {
-          background: #0d1b17;
+          background: #0e1016;
           color: #effbf4;
         }
+      }
+      body::before {
+        content: ''; position: fixed; inset: 0 0 auto;
+        height: env(safe-area-inset-top, 0px); background: #222743;
       }
     </style>
     <script defer src="/pwa.js"></script>

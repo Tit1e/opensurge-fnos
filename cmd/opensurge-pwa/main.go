@@ -21,12 +21,34 @@ var assets embed.FS
 
 const head = `<link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" sizes="180x180" href="/icon-180.png">
-<meta name="theme-color" content="#0d1b17" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#f2f7f4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#222743" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#dcecff" media="(prefers-color-scheme: light)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="OpenSurge">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>
+/* iOS 独立窗口使用亮色状态图标。背景独立绘制，避免页面滚动或弹层透出。 */
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: standalone) {
+    html { --ios-bar: #225ac4; }
+    @media (prefers-color-scheme: dark) { html { --ios-bar: #222743; } }
+    html[data-theme="light"] { --ios-bar: #225ac4; }
+    html[data-theme="dark"] { --ios-bar: #222743; }
+    html::after {
+      content: ""; position: fixed; inset: 0 0 auto; z-index: 2147483647;
+      height: env(safe-area-inset-top, 0px); background: var(--ios-bar); pointer-events: none;
+    }
+    html.fnos .os-top { padding-top: calc(10px + env(safe-area-inset-top, 0px)); }
+    html.fnos[data-theme="dark"] .os-top { background: var(--ios-bar); }
+    html.fnos .lan-login { padding-top: calc(24px + env(safe-area-inset-top, 0px)); }
+    @media (min-width: 901px) {
+      html.fnos .os-side { padding-top: calc(18px + env(safe-area-inset-top, 0px)); }
+      html.fnos .os-shell .workspace { padding-top: calc(32px + env(safe-area-inset-top, 0px)); }
+    }
+  }
+}
+</style>
 <script defer src="/pwa.js"></script>`
 
 func gateway(host string, backend *url.URL) http.Handler {

@@ -1,4 +1,4 @@
-const cacheName = 'opensurge-public-v1'
+const cacheName = 'opensurge-public-v2'
 const files = [
   '/offline.html',
   '/pwa.js',
