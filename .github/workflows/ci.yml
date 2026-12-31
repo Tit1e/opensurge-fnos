@@ -2,40 +2,65 @@ name: CI
 
 on:
   push:
+    branches: ['**']
   pull_request:
   workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
   unit:
-    name: Unit tests
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
+      - uses: actions/checkout@v6
         with:
-          go-version-file: go.mod
-          cache: true
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.x'
+      - run: go vet ./...
+      - run: go test -race ./...
+      - run: make lab-unit-test
+      - name: Test release checks, upgrade guard and kernel cache
+        run: |
+          python3 -IB -m unittest discover -s tests/packaging -p 'test_fnos_release.py'
+          python3 -IB -m unittest discover -s tests/packaging -p 'test_upgrade_guard.py'
+          python3 -IB -m unittest discover -s tests/packaging -p 'test_mihomo_cache.py'
 
-      - name: Run unit tests
-        run: make test
-
-      - name: Check Lab runner without host network access
-        run: make lab-unit-test
-
-  web:
-    name: Web tests and build
-    runs-on: ubuntu-latest
+  fnos:
+    runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.x'
       - uses: actions/setup-node@v6
         with:
-          node-version: 24
-      - run: npm install --global pnpm@11.19.0
+          node-version: 22.20.0
+      - run: npm install --global pnpm@12.31.0
       - run: pnpm --dir web install --frozen-lockfile
       - run: make web-test fnos-web
+      - name: Validate Linux builds and both installation packages
+        run: |
+          for arch in amd64 arm64; do
+            mkdir -p "$RUNNER_TEMP/$arch"
+            CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -o "$RUNNER_TEMP/$arch/" ./cmd/opensurge-control ./cmd/omg
+          done
+          make fpk
+          python3 -IB scripts/check-fnos-release.py "$RUNNER_TEMP/fnos"
+      - name: Preserve the tested Web build and packages for release
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        uses: actions/upload-artifact@v7
+        with:
+          name: fnos-tested
+          path: ${{ runner.temp }}/fnos
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
 
   desktop:
     if: github.event_name == 'workflow_dispatch'

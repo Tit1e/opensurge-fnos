@@ -430,7 +430,7 @@ forwarding。运行时文件会写入配置文件中的 `runtime.dir`。
 
 ## 开发流程
 
-常规 CI 执行 Go 和 Lab 单元测试、前端测试以及 `make fnos-web`。桌面构建仅在手动运行 CI 时执行，macOS 安装包发布也改为在版本标签上手动触发。
+分支推送和 PR 自动运行 Go 静态检查、竞态测试、Lab 单元测试、前端测试、飞牛 Web 构建、双架构交叉编译和 FPK 校验。推送与 `main` 中版本一致的正式标签 `vX.Y.Z` 时，再构建双架构镜像并发布到 GHCR 和 GitHub Releases。详见[自动发布说明](docs/fnos-port/DEPLOY.md#github-actions)。桌面构建仅在手动运行 CI 时执行，macOS 安装包发布也改为在版本标签上手动触发。
 
 在提交或评审高风险网络改动前，请本地运行 `make lab-test`。这包括 DHCP、
 DNS、mihomo 启动/配置渲染、nftables 规则、forwarding/rollback 行为、网关生命周期、

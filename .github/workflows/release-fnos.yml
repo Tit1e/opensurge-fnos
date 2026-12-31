@@ -1,0 +1,131 @@
+name: Release fnOS
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  image:
+    needs: checks
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: fnos-tested
+          path: ${{ runner.temp }}/fnos
+      - name: Build and smoke test the native image without network privileges
+        run: |
+          mv internal/webui/dist-fnos "$RUNNER_TEMP/checked-in-web"
+          cp -R "$RUNNER_TEMP/fnos/dist-fnos" internal/webui/
+          docker buildx build --load --provenance=false --platform "linux/$ARCH" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=${GITHUB_REF_NAME#v}" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "fnos:$ARCH" .
+          test "$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "fnos:$ARCH")" = "linux/$ARCH"
+          docker run --rm --network none --cap-drop ALL --entrypoint opensurge-control "fnos:$ARCH" --help > /dev/null 2>&1
+          docker run --rm --network none --cap-drop ALL --entrypoint omg "fnos:$ARCH" --help | grep -F 'OpenSurge for fnOS'
+          docker run --rm --network none --cap-drop ALL --entrypoint mihomo "fnos:$ARCH" -v | grep -F 'opensurge.'
+          docker save -o "$RUNNER_TEMP/$ARCH.tar" "fnos:$ARCH"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: image-${{ matrix.arch }}
+          path: ${{ runner.temp }}/${{ matrix.arch }}.tar
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 3
+
+  publish:
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    concurrency:
+      group: fnos-stable-publish
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      packages: write
+    env:
+      IMAGE: ghcr.io/tit1e/opensurge-fnos
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify tag, main branch and release order
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "ghcr.io/${GITHUB_REPOSITORY,,}" = "$IMAGE"
+          git merge-base --is-ancestor HEAD origin/main
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$(git rev-parse HEAD)"
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            --jq '.[] | select(.prerelease == false) | .tag_name' > "$RUNNER_TEMP/releases"
+          python3 -IB scripts/check-fnos-release.py --order "$RUNNER_TEMP/releases"
+      - uses: actions/download-artifact@v8
+        with:
+          name: fnos-tested
+          path: ${{ runner.temp }}/fnos
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: image-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/images
+      - name: Verify all artifacts before uploading
+        working-directory: ${{ runner.temp }}/fnos
+        run: |
+          sha256sum --check SHA256SUMS
+          for arch in amd64 arm64; do
+            docker load -i "$RUNNER_TEMP/images/$arch.tar"
+            docker image inspect "fnos:$arch" | jq -e --arg arch "$arch" --arg rev "$GITHUB_SHA" --arg version "${GITHUB_REF_NAME#v}" '
+              .[0] | .Os == "linux" and .Architecture == $arch and
+              .Config.Labels["org.opencontainers.image.version"] == $version and
+              .Config.Labels["org.opencontainers.image.revision"] == $rev'
+          done
+      - name: Publish and verify both platforms, then create the release
+        working-directory: ${{ runner.temp }}/fnos
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          export DOCKER_CONFIG="$RUNNER_TEMP/docker-auth"
+          mkdir -m 700 "$DOCKER_CONFIG"
+          trap 'docker logout ghcr.io >/dev/null' EXIT
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          ref="$IMAGE:$GITHUB_REF_NAME"
+          for arch in amd64 arm64; do
+            docker tag "fnos:$arch" "$ref-$arch"
+            docker push "$ref-$arch"
+          done
+          docker buildx imagetools create -t "$ref" "$ref-amd64" "$ref-arm64"
+          docker buildx imagetools inspect --raw "$ref" > index.json
+          jq -e '[.manifests[].platform | .os + "/" + .architecture] | sort == ["linux/amd64","linux/arm64"]' index.json
+          docker buildx imagetools create -t "$IMAGE:latest" "$ref"
+          docker buildx imagetools inspect --raw "$IMAGE:latest" | cmp index.json -
+          version=${GITHUB_REF_NAME#v}
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes --latest \
+            --title "OpenSurge for fnOS $GITHUB_REF_NAME" \
+            --notes "Docker 镜像 \`$ref\` 支持 linux/amd64 和 linux/arm64。Intel / AMD 请使用 x86 包，ARM64 请使用 arm 包。升级前请完整备份。" \
+            "opensurge_${version}_x86.fpk" "opensurge_${version}_arm.fpk" SHA256SUMS
