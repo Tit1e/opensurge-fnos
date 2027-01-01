@@ -100,7 +100,11 @@ func memberID(g mihomo.ProxyGroup, name string) string {
 
 func currentAI(by map[string]mihomo.ProxyGroup, service string) (aiRoute, bool) {
 	parent := by[service]
-	for _, region := range mihomo.AIRegions {
+	regions := mihomo.AIRegions
+	if slices.Contains(mihomo.SmartServices, service) {
+		regions = mihomo.SmartRegions
+	}
+	for _, region := range regions {
 		selector := mihomo.AISelector(service, region)
 		if parent.Selected != selector || parent.Type != "Selector" {
 			continue

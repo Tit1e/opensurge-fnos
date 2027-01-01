@@ -33,15 +33,18 @@ type PoliciesPageProps = {
 }
 
 // 分类仅用于移动端显示，所有匹配和切换仍使用原始组名与探测 ID。
+const advanced = ['自动选择', '手动选择', '漏网之鱼', 'GLOBAL', 'JP 日本', 'US 美国', 'HK 香港']
 const category = (name: string) =>
-  name.startsWith('device/')
-    ? '设备策略'
-    : /gpt|claude|antigravity|\bai\b/i.test(name)
-      ? 'AI 服务'
-      : /流媒体|netflix|youtube|disney|影音/i.test(name)
-        ? '影音娱乐'
-        : '通用分流'
-const categories = ['AI 服务', '影音娱乐', '通用分流', '设备策略']
+  advanced.includes(name)
+    ? '高级策略'
+    : name.startsWith('device/')
+      ? '设备策略'
+      : /gpt|claude|antigravity|\bai\b/i.test(name)
+        ? 'AI 服务'
+        : /流媒体|netflix|youtube|disney|影音/i.test(name)
+          ? '影音娱乐'
+          : '通用分流'
+const categories = ['通用分流', 'AI 服务', '影音娱乐', '设备策略', '高级策略']
 const emptyGroups: ProxyGroup[] = []
 
 export function PoliciesPage({
@@ -489,6 +492,19 @@ export function PoliciesPage({
       {mobile ? (
         categories.map((label) => {
           const entries = visibleGroups.filter((x) => category(x.group.name) === label)
+          if (label === '高级策略' && entries.length)
+            return (
+              <details
+                key={label + Boolean(search || categoryFilter)}
+                open={!!(search || categoryFilter)}
+                className="smart-advanced"
+              >
+                <summary>
+                  {t(label)} · {entries.length}
+                </summary>
+                <div className="m-list">{entries.map(groupCard)}</div>
+              </details>
+            )
           return entries.length ? (
             <section key={label}>
               <h2 className="m-caption">

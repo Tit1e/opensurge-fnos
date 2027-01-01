@@ -5,9 +5,9 @@ import { t } from '../i18n'
 import { watchVisibleRefresh } from '../visibility'
 import './ai-health.css'
 
-type Settings = Record<'devices' | 'enabled' | 'subscriptions' | 'network' | 'ai', boolean>
+type Settings = Record<'smart' | 'devices' | 'enabled' | 'subscriptions' | 'network' | 'ai', boolean>
 export type Snapshot = { paired: boolean; settings: Settings; events: { at: number; status: string; body: string }[] }
-const categories = { devices:'新设备首次活跃提醒', enabled: '启用 Bark 推送', subscriptions: '订阅更新异常与恢复', ai: 'AI 切换、回退与无可用备用节点', network: '网络自愈、备份与恢复' } as const
+const categories = { smart:'智能策略切换与回退', devices:'新设备首次活跃提醒', enabled: '启用 Bark 推送', subscriptions: '订阅更新异常与恢复', ai: 'AI 切换、回退与无可用备用节点', network: '网络自愈、备份与恢复' } as const
 export const status: Record<string, string> = { pending: '排队或重试中', accepted: 'Bark 已接受', failed: '发送失败', cancelled: '已取消' }
 
 export function NotificationsPage() {

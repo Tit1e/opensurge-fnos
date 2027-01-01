@@ -118,7 +118,7 @@ func visibleGroupOptions(group ProxyGroup) ProxyGroup {
 	visible := make([]string, 0, len(group.Options))
 	var ids []string
 	for i, name := range group.Options {
-		if IsLocalRoutingGroup(name) {
+		if IsLocalRoutingGroup(name) || IsSmartSelector(name) {
 			continue
 		}
 		visible = append(visible, name)

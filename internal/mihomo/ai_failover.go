@@ -15,12 +15,29 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+var SmartServices = []string{"选择代理", "常用代理", "AI"}
+var SmartRegions = []string{"自动选择", "JP 日本", "US 美国", "HK 香港"}
+
+func IsSmartSelector(name string) bool {
+	for _, service := range SmartServices {
+		for _, region := range SmartRegions {
+			if name == AISelector(service, region) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 var AIRegions = []string{"JP 日本", "US 美国", "HK 香港"}
 
 const aiPrefix = "智能切换 · "
 
 func AISelector(service, region string) string { return aiPrefix + service + " · " + region }
 func IsAISelector(name string) bool {
+	if IsSmartSelector(name) {
+		return true
+	}
 	for _, s := range []string{"GPT", "Claude", "Antigravity"} {
 		for _, r := range AIRegions {
 			if name == AISelector(s, r) {
@@ -34,6 +51,9 @@ func IsAISelector(name string) bool {
 // 只给已引用地区组的服务追加独立选择器。首项仍跟随原组；订阅节点消失时也回到同地区。
 // 不修改原始 YAML、锚点、地区组或非 AI 选择器。
 func appendAISelectors(p *importedProfile) {
+	appendScopedSelectors(p, []string{"GPT", "Claude", "Antigravity"}, AIRegions)
+}
+func appendScopedSelectors(p *importedProfile, services, regions []string) {
 	section := p.sections["proxy-groups"]
 	if section == nil || section.Kind != yaml.SequenceNode || len(p.inventory.proxyProviderNames) == 0 {
 		return
@@ -47,7 +67,7 @@ func appendAISelectors(p *importedProfile) {
 		groups[name] = g
 	}
 
-	for _, service := range []string{"GPT", "Claude", "Antigravity"} {
+	for _, service := range services {
 		parent := groups[service]
 		if parent == nil || parent.Kind != yaml.MappingNode || parent.Anchor != "" {
 			continue
@@ -65,7 +85,7 @@ func appendAISelectors(p *importedProfile) {
 		if options.Decode(&names) != nil {
 			continue
 		}
-		for _, region := range AIRegions {
+		for _, region := range regions {
 			base := groups[region]
 			if base == nil || !slices.Contains(names, region) {
 				continue

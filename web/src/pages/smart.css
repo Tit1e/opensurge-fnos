@@ -1,0 +1,50 @@
+.fnos .smart-card {
+  margin-bottom: 14px;
+  overflow-wrap: anywhere;
+}
+.smart-card h2 {
+  font-size: 18px;
+  margin: 0;
+}
+.smart-card p {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--muted);
+}
+.smart-card b {
+  color: var(--text);
+}
+.smart-card .m-between {
+  flex-wrap: wrap;
+}
+.smart-card summary,
+.smart-advanced summary {
+  font-size: 13px;
+  color: var(--action);
+  cursor: pointer;
+  padding: 10px 0;
+}
+.smart-card label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.smart-card select {
+  max-width: 150px;
+}
+.smart-card .ins-ranks {
+  border-block: 1px solid var(--border);
+  padding-block: 4px;
+  margin-bottom: 0;
+}
+.smart-card button {
+  min-height: 36px;
+}
+.smart-advanced {
+  margin-bottom: 14px;
+}
+.smart-advanced summary {
+  padding: 14px 6px;
+  font-weight: 600;
+}

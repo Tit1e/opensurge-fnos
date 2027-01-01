@@ -34,7 +34,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(caches.match(r).then((hit) => hit || fetch(r, { credentials: 'omit' })))
   } else if (
     r.mode === 'navigate' &&
-    /^\/(dashboard|usage|settings|network|devices|policies|connections|sources|ai-health|connectivity|diagnostics|backups|adblock|notifications|updates|checkup)?$/.test(
+    /^\/(dashboard|smart|usage|settings|network|devices|policies|connections|sources|ai-health|connectivity|diagnostics|backups|adblock|notifications|updates|checkup)?$/.test(
       url.pathname,
     )
   ) {

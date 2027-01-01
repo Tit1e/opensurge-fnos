@@ -169,6 +169,9 @@ func composeImportedPolicySections(cfg config.Config, imported *importedProfile,
 	}
 	appendImportedSelectorGroups(imported, tailscaleExitSelectorGroups(cfg))
 	appendAISelectors(imported)
+	if os.Getenv("OPENSURGE_AD_DIR") != "" {
+		appendScopedSelectors(imported, SmartServices, SmartRegions)
+	}
 	appendImportedLocalRoutingGroups(imported, localRouting.Groups)
 	if len(policy.groups) > 0 {
 		appendImportedSelectorGroups(imported, policy.groups)
