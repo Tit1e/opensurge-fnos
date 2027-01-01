@@ -141,3 +141,19 @@ func TestSmartMediaQuotaAndScoring(t *testing.T) {
 		t.Fatal("group leak")
 	}
 }
+
+func TestGeminiPublicProbe(t *testing.T) {
+	for _, v := range []struct {
+		code   int
+		status string
+	}{{200, "ok"}, {400, "unknown"}, {401, "unknown"}, {403, "unknown"}, {429, "unknown"}, {503, "connection_error"}} {
+		api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprintf(w, `{"code":%d,"ms":200}`, v.code) }))
+		cfg := config.Default()
+		cfg.Mihomo.APIAddr = api.URL
+		got, _ := smartProbe(context.Background(), cfg, aiRoute{selector: mihomo.AISelector("AI", "自动选择")}, mihomo.ProxyHealth{Name: "A", Provider: "lab"}, "gemini")
+		api.Close()
+		if got != v.status {
+			t.Fatalf("%d: %s", v.code, got)
+		}
+	}
+}

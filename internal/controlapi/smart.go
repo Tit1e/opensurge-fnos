@@ -347,7 +347,7 @@ func smartProbe(ctx context.Context, cfg config.Config, r aiRoute, n mihomo.Prox
 	if v.Code == -1 || v.Code >= 500 {
 		return "connection_error", 0
 	}
-	if (v.Code >= 200 && v.Code < 300 || target == "gemini" && (v.Code == 400 || v.Code == 401)) && v.MS > 0 {
+	if v.Code >= 200 && v.Code < 300 && v.MS > 0 {
 		return "ok", v.MS
 	}
 	return "unknown", 0
