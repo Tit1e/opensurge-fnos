@@ -10,7 +10,7 @@ The fnOS build adds a local ad policy and bounded block history at the global-ad
 ## mihomo
 
 - Upstream base version: `1.19.35`
-- Distributed OpenSurge build version: `1.19.35-opensurge.7`
+- Distributed OpenSurge build version: `1.19.35-opensurge.8`
 - License: `GPL-3.0-only`
 - Distributed form: architecture-specific binaries compiled from the pinned
   upstream source with the patches stored under `patches/mihomo`. The

@@ -19,7 +19,7 @@ import (
 	"time"
 )
 
-const fnosVersion = "v0.6.1"
+const fnosVersion = "v0.6.2"
 const releasesURL = "https://github.com/Tit1e/opensurge-fnos/releases/"
 const releasesAPI = "https://api.github.com/repos/Tit1e/opensurge-fnos/releases/latest"
 
