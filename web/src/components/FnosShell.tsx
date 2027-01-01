@@ -3,7 +3,7 @@ import { Drawer } from 'vaul'
 import { motion, MotionConfig } from 'motion/react'
 import { Toaster, toast } from 'sonner'
 import {
-  Activity,
+  Activity, ChartColumn,
   ArrowLeftRight,
   Bell,
   Boxes,
@@ -43,7 +43,7 @@ const icons: Record<string, LucideIcon> = {
   sources: Boxes,
   devices: MonitorSmartphone,
   policies: ArrowLeftRight,
-  connections: Cable,
+  connections: Cable,usage:ChartColumn,
   connectivity: Radio,
   adblock: ShieldCheck,
   checkup: CircleGauge,
@@ -282,7 +282,7 @@ type SettingsProps = {
 }
 const sections = [
   ['网络管理', ['network', 'sources', 'connectivity']],
-  ['监控与诊断', ['connections', 'ai-health', 'checkup', 'diagnostics']],
+  ['监控与诊断', ['usage','connections', 'ai-health', 'checkup', 'diagnostics']],
   ['系统管理', ['notifications', 'backups', 'updates']],
 ] as const
 function SettingsPage({

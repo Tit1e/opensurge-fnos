@@ -66,6 +66,7 @@ test('仅缓存无凭据的公开文件，离线导航不返回控制台数据',
     assert.equal(visit(path), undefined)
   assert.equal(visit('/', { method: 'POST' }), undefined)
   assert.equal(visit('/pwa.js', { headers: new Headers({ authorization: 'test' }) }), undefined)
+  assert.equal(await visit('/usage'), '/offline.html')
   assert.equal(await visit('/settings'), '/offline.html')
   assert.equal(await visit('/dashboard'), '/offline.html')
   await visit('/assets/index-12345678.js', { mode: 'cors' })

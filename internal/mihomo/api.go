@@ -107,14 +107,15 @@ type ConnectionsSnapshot struct {
 }
 
 type Connection struct {
-	ID          string         `json:"id"`
-	Upload      int64          `json:"upload"`
-	Download    int64          `json:"download"`
-	Start       string         `json:"start,omitempty"`
-	Chains      []string       `json:"chains,omitempty"`
-	Rule        string         `json:"rule,omitempty"`
-	RulePayload string         `json:"rule_payload,omitempty"`
-	Metadata    map[string]any `json:"metadata,omitempty"`
+	ID             string         `json:"id"`
+	Upload         int64          `json:"upload"`
+	Download       int64          `json:"download"`
+	Start          string         `json:"start,omitempty"`
+	Chains         []string       `json:"chains,omitempty"`
+	ProviderChains []string       `json:"-"`
+	Rule           string         `json:"rule,omitempty"`
+	RulePayload    string         `json:"rule_payload,omitempty"`
+	Metadata       map[string]any `json:"metadata,omitempty"`
 }
 
 type ProvidersSnapshot struct {
@@ -205,14 +206,15 @@ type ruleProviderRecord struct {
 }
 
 type connectionRecord struct {
-	ID          string         `json:"id"`
-	Upload      int64          `json:"upload"`
-	Download    int64          `json:"download"`
-	Start       string         `json:"start"`
-	Chains      []string       `json:"chains"`
-	Rule        string         `json:"rule"`
-	RulePayload string         `json:"rulePayload"`
-	Metadata    map[string]any `json:"metadata"`
+	ID             string         `json:"id"`
+	Upload         int64          `json:"upload"`
+	Download       int64          `json:"download"`
+	Start          string         `json:"start"`
+	Chains         []string       `json:"chains"`
+	ProviderChains []string       `json:"providerChains"`
+	Rule           string         `json:"rule"`
+	RulePayload    string         `json:"rulePayload"`
+	Metadata       map[string]any `json:"metadata"`
 }
 
 func FetchVersion(ctx context.Context, cfg config.Config) (Version, error) {
@@ -666,14 +668,15 @@ func fetchConnectionsWithClient(ctx context.Context, cfg config.Config, client *
 	connections := make([]Connection, 0, len(body.Connections))
 	for _, connection := range body.Connections {
 		connections = append(connections, Connection{
-			ID:          connection.ID,
-			Upload:      connection.Upload,
-			Download:    connection.Download,
-			Start:       connection.Start,
-			Chains:      connection.Chains,
-			Rule:        connection.Rule,
-			RulePayload: connection.RulePayload,
-			Metadata:    connection.Metadata,
+			ID:             connection.ID,
+			Upload:         connection.Upload,
+			Download:       connection.Download,
+			Start:          connection.Start,
+			Chains:         connection.Chains,
+			ProviderChains: connection.ProviderChains,
+			Rule:           connection.Rule,
+			RulePayload:    connection.RulePayload,
+			Metadata:       connection.Metadata,
 		})
 	}
 

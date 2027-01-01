@@ -15,6 +15,7 @@ import (
 )
 
 type aiSwitch struct {
+	After     int64  `json:"after_ms,omitempty"`
 	At        int64  `json:"at"`
 	Service   string `json:"service"`
 	Target    string `json:"target"`
@@ -151,12 +152,18 @@ func (f *aiFailover) ready(r aiRoute, t aiTarget, x aiSample) bool {
 	if a.n < 3 || f.blocked {
 		return false
 	}
+	return f.available(r, x.At)
+}
+func (f *aiFailover) available(r aiRoute, at int64) bool {
+	if f.blocked {
+		return false
+	}
 	switches := 0
 	for _, e := range f.Events {
 		if e.Service != r.service {
 			continue
 		}
-		age := x.At - e.At
+		age := at - e.At
 		if e.To == "" {
 			if age < 300 {
 				return false
@@ -263,7 +270,7 @@ func (s *Server) failoverAI(parent context.Context, cfg config.Config, rows []ai
 			if !m.saveSwitch(event, false) {
 				return
 			}
-			event.State = s.commitAI(ctx, cfg, r, t, candidate, event.Baseline)
+			event.State, event.After = s.commitAI(ctx, cfg, r, t, candidate, event.Baseline)
 			m.saveSwitch(event, true)
 			s.bark.aiResult(event)
 			m.fail.reset(t.Group)
@@ -276,6 +283,7 @@ func (s *Server) failoverAI(parent context.Context, cfg config.Config, rows []ai
 		m.fail.reset(t.Group)
 		return
 	}
+	s.optimizeAI(ctx, cfg, by, health, rows)
 }
 
 func (s *Server) sameAIRoute(ctx context.Context, cfg config.Config, want aiRoute, node mihomo.ProxyHealth) bool {
@@ -288,10 +296,10 @@ func (s *Server) sameAIRoute(ctx context.Context, cfg config.Config, want aiRout
 	return ok && actual == want && memberID(by[want.selector], node.Name) == node.ProbeID && memberID(by[want.region], node.Name) == node.ProbeID
 }
 
-func (s *Server) commitAI(ctx context.Context, cfg config.Config, r aiRoute, t aiTarget, node mihomo.ProxyHealth, baseline int64) string {
+func (s *Server) commitAI(ctx context.Context, cfg config.Config, r aiRoute, t aiTarget, node mihomo.ProxyHealth, baseline int64) (string, int64) {
 	// 只写独立子组。即使请求超时，也先回读确认，绝不重发或覆盖用户的顶层选择。
 	if ctx.Err() != nil || !s.sameAIRoute(ctx, cfg, r, node) {
-		return "unconfirmed"
+		return "unconfirmed", 0
 	}
 	_ = mihomo.SelectProxyGroup(ctx, cfg, r.selector, node.Name)
 	after := r
@@ -299,7 +307,7 @@ func (s *Server) commitAI(ctx context.Context, cfg config.Config, r aiRoute, t a
 	confirm, stop := context.WithTimeout(context.WithoutCancel(ctx), 12*time.Second)
 	defer stop()
 	if !s.sameAIRoute(confirm, cfg, after, node) {
-		return "unconfirmed"
+		return "unconfirmed", 0
 	}
 	sample := s.aiHealth.probe(confirm, cfg, t)
 	if sample.At > 0 {
@@ -311,19 +319,19 @@ func (s *Server) commitAI(ctx context.Context, cfg config.Config, r aiRoute, t a
 		s.aiHealth.mu.Unlock()
 	}
 	if improved(baseline, sample.First) && goodAI(sample.Status) && len(sample.Chain) > 0 && sample.Chain[len(sample.Chain)-1] == node.Name && slices.Contains(sample.Chain, r.selector) {
-		return "switched"
+		return "switched", sample.First
 	}
 	if !s.sameAIRoute(confirm, cfg, after, node) {
-		return "unconfirmed"
+		return "unconfirmed", 0
 	}
 	if err := mihomo.SelectProxyGroup(confirm, cfg, r.selector, r.selection); err != nil {
-		return "unconfirmed"
+		return "unconfirmed", 0
 	}
 	groups, err := s.fetchProxyGroups(confirm, cfg)
 	if err == nil && aiGroups(groups)[r.selector].Selected == r.selection {
-		return "rolled_back"
+		return "rolled_back", 0
 	}
-	return "unconfirmed"
+	return "unconfirmed", 0
 }
 
 // 页面只展示当前策略确实支持的选项，未能读取内核时不猜测开关状态。

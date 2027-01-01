@@ -583,6 +583,7 @@ type DeviceTraffic struct {
 // ConnectionsResponse and /device-traffic share one cached observation. All
 // counters are active-session counters, including GatewayTotals.
 type ConnectionsResponse struct {
+	counter volume
 	DeviceTrafficResponse
 	Connections []ObservedConnection `json:"connections"`
 }

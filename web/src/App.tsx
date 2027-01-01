@@ -14,6 +14,7 @@ import { OperationNotifications, type OperationNotification, type OperationNotif
 import { OperationProgress } from './components/OperationProgress'
 import { LanguageSelector } from './components/LanguageSelector'
 import { RecoveryBanner, StatusDot } from './components/Common'
+import { UsagePage } from './pages/UsagePage'
 import { NASDashboard } from './pages/NASDashboard'
 import { DashboardPage } from './pages/DashboardPage'
 import { ConnectionsPage } from './pages/ConnectionsPage'
@@ -41,7 +42,7 @@ import './mobile.css'
 import { FnosShell } from './components/FnosShell'
 import { Appearance } from './components/ui/Appearance'
 
-type Page = 'settings' | 'dashboard' | 'network' | 'sources' | 'devices' | 'policies' | 'connections' | 'connectivity' | 'ai-health' | 'notifications' | 'checkup' | 'backups' | 'updates' | 'adblock' | 'diagnostics'
+type Page = 'usage' | 'settings' | 'dashboard' | 'network' | 'sources' | 'devices' | 'policies' | 'connections' | 'connectivity' | 'ai-health' | 'notifications' | 'checkup' | 'backups' | 'updates' | 'adblock' | 'diagnostics'
 
 // 编译期剔除桌面控件，通用构建仍按会话判断。
 const fnosBuild = import.meta.env.MODE === 'fnos'
@@ -63,7 +64,7 @@ const nav = [
   { id: 'diagnostics', label: '诊断', icon: '⌘' },
 ] as const satisfies ReadonlyArray<{ id: Page; label: string; icon: string }>
 
-function visibleNav() { return fnosBuild ? [...nav, { id: 'settings', label: '设置', icon: '' } as const] : isNASBrowser() ? nav : nav.filter(item => item.id !== 'ai-health' && item.id !== 'notifications' && item.id !== 'checkup' && item.id !== 'backups' && item.id !== 'updates' && item.id !== 'adblock') }
+function visibleNav() { return fnosBuild ? [...nav, {id:'usage',label:'流量分析',icon:''} as const, { id: 'settings', label: '设置', icon: '' } as const] : isNASBrowser() ? nav : nav.filter(item => item.id !== 'ai-health' && item.id !== 'notifications' && item.id !== 'checkup' && item.id !== 'backups' && item.id !== 'updates' && item.id !== 'adblock') }
 
 function currentPage(): Page {
   const candidate = window.location.pathname.split('/').filter(Boolean)[0] as Page | undefined
@@ -358,6 +359,7 @@ export function App() {
             {page === 'updates' && <UpdatesPage />}
             {page === 'adblock' && <AdblockPage device={adDevice} />}
             {page === 'notifications' && <NotificationsPage />}
+            {fnosBuild && page==='usage' && <UsagePage/>}
             {page === 'ai-health' && <AIHealthPage running={overview?.status.gateway === 'running' && overview.status.mihomo.startsWith('running')} />}
             {page === 'connectivity' && <ConnectivityPage overview={overview} onChanged={refresh} onOpenTunStack={() => go('network', 'tunStack')} />}
             {page === 'diagnostics' && <DiagnosticsPage overview={overview} onOpenConnections={openConnections} />}

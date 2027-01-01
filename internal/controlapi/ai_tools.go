@@ -137,5 +137,6 @@ func (s *Server) handleAIPolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m.quality.Policy = policy
+	m.insights.wins = nil
 	writeJSON(w, 200, policy)
 }

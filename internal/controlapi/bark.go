@@ -16,6 +16,7 @@ import (
 
 // 接收设备只由宿主机配对，局域网免密用户不能读取密钥或替换收件人。
 type barkSettings struct {
+	Devices       bool `json:"devices"`
 	Enabled       bool `json:"enabled"`
 	AI            bool `json:"ai"`
 	Network       bool `json:"network"`
@@ -68,7 +69,7 @@ func (b *barkNotifier) key() string {
 
 func (b *barkNotifier) allowed(category string) bool {
 	p := b.settings
-	return p.Enabled && (category == "test" || category == "ai" && p.AI || (category == "network" || category == "backup") && p.Network || category == "subscriptions" && p.Subscriptions)
+	return p.Enabled && (category == "test" || category == "devices" && p.Devices || category == "ai" && p.AI || (category == "network" || category == "backup") && p.Network || category == "subscriptions" && p.Subscriptions)
 }
 
 func (b *barkNotifier) notify(category, body string) {

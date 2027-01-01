@@ -91,6 +91,7 @@ type Server struct {
 	fetchLocalRouting     func(context.Context, config.Config) (mihomo.LocalRoutingSnapshot, error)
 	setLocalRouting       func(context.Context, config.Config, string, string) (mihomo.LocalRoutingSnapshot, error)
 	measureProxyDelay     func(context.Context, config.Config, mihomo.ProxyHealth, string, time.Duration) mihomo.ProxyDelayResult
+	usage                 *usageBook
 	aiHealth              *aiMonitor
 	bark                  *barkNotifier
 	ads                   adMonitor
@@ -312,6 +313,7 @@ func New(options Options) (*Server, error) {
 	}
 	server.lan = newLANAccessController(server)
 	if server.lanMode() {
+		server.usage = newUsageBook(server.store.Dir())
 		server.aiHealth = newAIMonitor(server.store.Dir())
 		server.bark = newBark(server.store.Dir())
 		if _, direct := server.runner.(DirectRunner); direct {
@@ -439,6 +441,7 @@ func (s *Server) routes(auth func(http.Handler) http.Handler, local bool) http.H
 		mux.Handle("GET /api/v1/updates/download", auth(http.HandlerFunc(s.handleUpdateDownload)))
 		mux.Handle("GET /api/v1/checkup", auth(http.HandlerFunc(s.handleCheckup)))
 		mux.Handle("POST /api/v1/checkup/tests", auth(http.HandlerFunc(s.handleCheckup)))
+		mux.Handle("GET /api/v1/usage", auth(http.HandlerFunc(s.handleUsage)))
 		mux.Handle("GET /api/v1/ai-health", auth(http.HandlerFunc(s.handleAIHealth)))
 		mux.Handle("POST /api/v1/ai-health/tests", auth(http.HandlerFunc(s.handleAIHealth)))
 		mux.Handle("PUT /api/v1/ai-health/settings", auth(http.HandlerFunc(s.handleAIHealth)))
@@ -602,6 +605,7 @@ func (s *Server) Serve(ctx context.Context) error {
 	s.lan.start(ctx)
 	defer s.lan.close()
 	if s.aiHealth != nil {
+		go s.monitorUsage(ctx)
 		go s.monitorAI(ctx)
 		go s.bark.run(ctx)
 		go s.monitorSubscriptions(ctx)

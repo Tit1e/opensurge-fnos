@@ -13,8 +13,9 @@ import (
 )
 
 type qualityPolicy struct {
-	MaxRate float64 `json:"max_rate"`
-	Prefer  string  `json:"prefer"`
+	Optimize bool    `json:"optimize"`
+	MaxRate  float64 `json:"max_rate"`
+	Prefer   string  `json:"prefer"`
 }
 type qualityHour struct {
 	Hour                       int64

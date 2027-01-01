@@ -28,6 +28,7 @@ type Stats = {
 }
 type Info = { ai?: AI; report?: Report; bark?: Bark; stats?: Stats }
 type Area =
+  | 'usage'
   | 'sources'
   | 'network'
   | 'checkup'
@@ -347,6 +348,7 @@ export function NASDashboard({ overview, go, refresh, onOpenConnections }: Props
       <div className="nd-grid os-overview">
         <div className="os-traffic">
           <NetworkPulse
+            analysis={import.meta.env.MODE==='fnos'?()=>go('usage'):undefined}
             history={history}
             available={!!active}
             connections={

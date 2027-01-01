@@ -3,16 +3,17 @@ import { api, request } from '../api'
 import { PageHeader } from '../components/Common'
 import { t } from '../i18n'
 import { watchVisibleRefresh } from '../visibility'
+import {LongRanks,type Day} from './LongRanks'
 import { Quality, QualitySettings, Trend, type Rank, type Policy, type Period } from './AIQuality'
 import './ai-health.css'
 
 type Sample = { at: number; status: string; http?: number; tunnel_ms?: number; tls_ms?: number; first_ms?: number; chain?: string[]; provider?: string; rule?: string }
 type Report = { progress?:number;daily?:Period[];hourly?:Period[]; id: string; group: string; host: string; latest?: Sample; count: number; reachable: number; failures: number; history?: Sample[] }
 type Mode = { current?:string;members?:string[]; selected: string; options: string[] | null; active: boolean; region?: string }
-type Switch = { baseline?:number;candidate_ms?:number;score?:number; at: number; service: string; target: string; reason: string; region: string; from: string; to?: string; state: string }
-export type Response = { policy?:Policy;ranking?:Record<string,Rank[]>; switch_blocked?: boolean; modes?: Record<string, Mode>; switches?: Switch[]; targets: Report[]; enabled: Record<string, boolean>; busy: boolean; warning: string }
+type Switch = {after_ms?:number; baseline?:number;candidate_ms?:number;score?:number; at: number; service: string; target: string; reason: string; region: string; from: string; to?: string; state: string }
+export type Response = {long_term?:Record<string,Day[]>; policy?:Policy;ranking?:Record<string,Rank[]>; switch_blocked?: boolean; modes?: Record<string, Mode>; switches?: Switch[]; targets: Report[]; enabled: Record<string, boolean>; busy: boolean; warning: string }
 export const labels: Record<string, string> = {
-  slow:'持续慢响应', pending: '待核实', switched: '切换成功', rolled_back: '验证失败，已回退', unconfirmed: '切换结果待核实', no_candidate: '无可用备用节点',
+  optimize:'主动优选',slow:'持续慢响应', pending: '待核实', switched: '切换成功', rolled_back: '验证失败，已回退', unconfirmed: '切换结果待核实', no_candidate: '无可用备用节点',
   ok: '入口正常', auth_required: '可达 · 需要认证', edge_only: '仅确认入口可达', challenge: '人机验证', forbidden: '访问被拒绝',
   region: '地区限制', limited: '请求受限', server_error: '服务端异常', redirect: '入口重定向', unexpected: '非预期响应',
   timeout: '请求超时', tls_error: 'TLS 错误', dns_error: 'DNS 错误', connection_error: '连接失败',
@@ -85,9 +86,10 @@ export function AIHealthPage({ running }: { running: boolean }) {
         {mode.region && <button disabled={busy || !running} onClick={() => void select(group, mode.region!)}>{t('退出智能切换')} · {mode.region}</button>}
         {!!mode.options?.length && <p>{t('点击选项会立即更改该服务的策略。暂停自动检查将暂停故障切换；退出则恢复普通地区组。')}</p>}
       </div>}
+      <LongRanks days={data.long_term?.[group]??[]}/>
       {mode?.active && mode.current && <Quality group={group} ranks={data.ranking?.[group]??[]} current={mode.current} members={mode.members??[]} busy={!!busy||!running} targets={data.targets.filter(x=>x.group===group&&!x.id.startsWith('extra-'))} until={cooldown(events)}/>}
       {!!events.length && <details className="ai-events"><summary>{t('近 24 小时切换记录')} · {events.length}</summary>
-        {events.map(e => <p key={e.at}><time>{new Date(e.at * 1000).toLocaleString()}</time> · {data.targets.find(x => x.id === e.target)?.host ?? e.target} · {t(labels[e.reason] ?? e.reason)} · {e.region} · {e.from}{e.to && ` → ${e.to}`} · <strong>{t(labels[e.state] ?? e.state)}</strong>{e.to && ` · ${t('同地区验证通过')} ${e.score??'—'}/100 · ${e.baseline?`${e.baseline} → `:''}${ms(e.candidate_ms)}`}</p>)}
+        {events.map(e => <p key={e.at}><time>{new Date(e.at * 1000).toLocaleString()}</time> · {data.targets.find(x => x.id === e.target)?.host ?? e.target} · {t(labels[e.reason] ?? e.reason)} · {e.region} · {e.from}{e.to && ` → ${e.to}`} · <strong>{t(labels[e.state] ?? e.state)}</strong>{e.to && ` · ${t('候选预检')} ${e.score??'—'}/100 · ${ms(e.candidate_ms)}`}{e.state==='switched'&&!!e.after_ms&&<b> · {t('实际复测')} {e.baseline?`${ms(e.baseline)} → ${ms(e.after_ms)} (−${(100*(1-e.after_ms/e.baseline)).toFixed(1)}%)`:ms(e.after_ms)}</b>}</p>)}
       </details>}
       {data.targets.filter(x => x.group === group).map(x => <article key={x.id}>
         <div className="ai-row"><div><strong>{x.host}</strong>

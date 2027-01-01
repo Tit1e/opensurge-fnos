@@ -2,6 +2,7 @@ package controlapi
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 	"time"
@@ -18,6 +19,12 @@ func (b *barkNotifier) aiResult(e aiSwitch) {
 		reason := "入口故障"
 		if e.Reason == "slow" {
 			reason = "持续慢响应"
+		}
+		if e.Reason == "optimize" {
+			reason = "主动优选"
+		}
+		if e.State == "switched" && e.After > 0 && e.Baseline > 0 {
+			result += fmt.Sprintf("，%d → %d ms，耗时降低 %.1f%%", e.Baseline, e.After, 100*(1-float64(e.After)/float64(e.Baseline)))
 		}
 		b.notify("ai", e.Service+"："+reason+"，"+result+"。详情见 AI 健康。")
 	}

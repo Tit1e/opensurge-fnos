@@ -3,7 +3,7 @@ import { request } from '../api'
 import { t } from '../i18n'
 
 export type Rank = { id: string; name: string; provider: string; score: number; count: number; ok: number; delay: number; jitter: number; rate: number; until: number; samples: number; first: number; failures: number }
-export type Policy = { max_rate: number; prefer: string }
+export type Policy = { optimize?:boolean; max_rate: number; prefer: string }
 export type Period = { total: number; ok: number }
 export function Trend({ periods, title }: { periods?: Period[]; title: string }) {
   if (!periods) return null
@@ -21,6 +21,8 @@ export function QualitySettings({ policy, providers, reload }: { policy: Policy;
   }
   return <details className="section ai-group"><summary>{t('智能备用节点偏好')}</summary>
     <p>{t('只影响智能切换的同地区候选，不改变手选节点。优先机场加 5 分，倍率上限为 0 时不限制，未标注倍率的节点保留。')}</p>
+    <label><input type="checkbox" checked={!!draft.optimize} onChange={e=>setDraft({...draft,optimize:e.target.checked})}/>{t('同地区主动优选')}</label>
+    <p>{t('仅用于已开启智能切换的服务。约每 10 分钟比较至多 3 个候选，当前耗时至少 800 ms 且连续 3 轮改善至少 40% 才尝试切换。')}</p>
     <div className="ai-prefs"><label>{t('优先机场')} <select value={draft.prefer} onChange={e => setDraft({...draft,prefer:e.target.value})}><option value="">{t('不指定')}</option>{providers.map(n=><option key={n}>{n}</option>)}</select></label>
     <label>{t('倍率上限')} <input type="number" min="0" max="100" step="0.1" value={draft.max_rate} onChange={e=>setDraft({...draft,max_rate:Number(e.target.value)})}/></label>
     <button onClick={()=>void save()}>{t('保存偏好')}</button><span role="status">{message}</span></div>

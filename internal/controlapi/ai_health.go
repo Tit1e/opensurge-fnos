@@ -21,6 +21,7 @@ type aiMonitor struct {
 	progress   map[string]int
 	custom     []aiTarget
 	lastManual time.Time
+	insights   aiInsights
 	quality    qualityBook
 	fail       aiFailover
 	dir        string
@@ -41,6 +42,7 @@ func newAIMonitor(store string) *aiMonitor {
 	m := &aiMonitor{dir: filepath.Join(store, "ai-health"), enabled: map[string]bool{"GPT": true, "Claude": true, "Antigravity": true}, probe: probeAI}
 	m.loadFailover()
 	m.loadQuality()
+	m.loadInsights()
 	m.loadExtra()
 	data, err := os.ReadFile(filepath.Join(m.dir, "settings.json"))
 	if !errors.Is(err, os.ErrNotExist) {
@@ -247,6 +249,7 @@ func (s *Server) checkAIRound(parent context.Context, id string, scheduled bool)
 	m.record(rows, time.Now().Unix())
 	if scheduled && healthErr == nil {
 		m.updateQuality(snapshot.Proxies, time.Now().Unix())
+		m.observeAI(rows, snapshot.Proxies, time.Now())
 	}
 	m.mu.Unlock()
 	if scheduled && healthErr == nil {
@@ -299,10 +302,15 @@ func (s *Server) handleAIHealth(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		m.fail.reset(req.Group)
+		m.insights.wins = nil
 		m.progress = nil
 		if m.warning == "settings" {
 			m.warning = ""
 		}
 	}
-	writeJSON(w, 200, map[string]any{"schema_version": SchemaVersion, "busy": m.busy, "enabled": m.enabled, "warning": m.warning, "switch_blocked": m.fail.blocked, "modes": modes, "ranking": m.quality.Ranks, "policy": m.quality.Policy, "switches": m.fail.Events, "targets": m.reports(r.URL.Query().Get("detail"), time.Now().Unix())})
+	var history map[string][]aiDay
+	if r.URL.Query().Has("detail") {
+		history = m.insights.summary(time.Now())
+	}
+	writeJSON(w, 200, map[string]any{"schema_version": SchemaVersion, "busy": m.busy, "enabled": m.enabled, "warning": m.warning, "switch_blocked": m.fail.blocked, "modes": modes, "ranking": m.quality.Ranks, "long_term": history, "policy": m.quality.Policy, "switches": m.fail.Events, "targets": m.reports(r.URL.Query().Get("detail"), time.Now().Unix())})
 }

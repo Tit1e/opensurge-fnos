@@ -161,3 +161,68 @@ func TestAIFailoverIsolation(t *testing.T) {
 		})
 	}
 }
+
+func TestProactiveSelectionGuard(t *testing.T) {
+	const region = "JP 日本"
+	sel := mihomo.AISelector("GPT", region)
+	m := newAIMonitor(t.TempDir())
+	ctx := context.Background()
+	cfg := config.Default()
+	var mu sync.Mutex
+	calls, writes := 0, 0
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if r.URL.Path == "/proxies/"+sel+"/ai-probe" && r.Method == "POST" {
+			calls++
+			fmt.Fprint(w, `{"code":401,"ms":350}`)
+			return
+		}
+		if r.URL.Path == "/proxies/"+sel && r.Method == "PUT" {
+			writes++
+			w.WriteHeader(204)
+			return
+		}
+		t.Errorf("unexpected request %v", r.Method)
+	}))
+	defer api.Close()
+	cfg.Mihomo.APIAddr = api.URL
+	groups := func(context.Context, config.Config) ([]mihomo.ProxyGroup, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		name, id := "A", "a"
+		if writes > 0 {
+			name, id = "B", "b"
+		}
+		return []mihomo.ProxyGroup{{Name: "GPT", Type: "Selector", Selected: sel}, {Name: region, Type: "URLTest", Selected: "A", SelectedProbeID: "a", Options: []string{"A", "B"}, OptionProbeIDs: []string{"a", "b"}}, {Name: sel, Type: "Selector", Selected: name, SelectedProbeID: id, Options: []string{region, "A", "B"}, OptionProbeIDs: []string{"", "a", "b"}}}, nil
+	}
+	s := Server{aiHealth: m, fetchProxyGroups: groups}
+	m.probe = func(context.Context, config.Config, aiTarget) aiSample {
+		return aiSample{Status: "auth_required", First: 380, Chain: []string{"GPT", sel, "B"}}
+	}
+	m.quality.Ranks = map[string][]qualityRank{"GPT": {{ID: "a", Provider: "lab", Count: 10, OK: 10}, {ID: "b", Provider: "lab", Count: 10, OK: 10}}}
+	rows := []aiSample{{ID: "openai", Status: "auth_required", First: 1400, Provider: "lab", Chain: []string{"GPT", sel, "A"}}}
+	nodes := []mihomo.ProxyHealth{{Name: "B", ProbeID: "b", Provider: "lab", Status: "reachable", DelayMS: 50}}
+	run := func() { gs, _ := groups(ctx, cfg); s.optimizeAI(ctx, cfg, aiGroups(gs), nodes, rows) }
+	run()
+	if calls != 0 {
+		t.Fatal("off by default")
+	}
+	m.quality.Policy.Optimize = true
+	for i := 0; i < 3; i++ {
+		m.insights.last["GPT"] = 0
+		for k, v := range m.insights.wins {
+			v.at -= 600
+			m.insights.wins[k] = v
+		}
+		run()
+		if i < 2 && len(m.fail.Events) > 0 {
+			t.Fatal("premature")
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if writes != 1 || calls != 5 || len(m.fail.Events) != 1 || m.fail.Events[0].State != "switched" || m.fail.Events[0].After != 380 {
+		t.Fatalf("calls=%d writes=%d events=%v", calls, writes, m.fail.Events)
+	}
+}

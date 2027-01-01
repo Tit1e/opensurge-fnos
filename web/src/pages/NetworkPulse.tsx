@@ -7,11 +7,13 @@ import type { TrafficHistoryPoint } from '../types'
 
 const clock = (ms: number) => new Date(ms).toLocaleTimeString()
 export function NetworkPulse({
+  analysis,
   history,
   available,
   connections,
   open,
 }: {
+  analysis?:()=>void
   connections?: number
   open?: () => void
   history: TrafficHistoryPoint[]
@@ -44,7 +46,7 @@ export function NetworkPulse({
     <section className="section nd-pulse">
       <header>
         <h2>{t('实时流量')}</h2>
-        <small>{t('近 60 秒')}</small>
+        {analysis?<button onClick={analysis}>{t('流量分析')} →</button>:<small>{t('近 60 秒')}</small>}
       </header>
       <div className="nd-rates">
         {series.map((key) => (

@@ -90,7 +90,7 @@ func (s *Server) observeConnections(ctx context.Context, cfg config.Config) Conn
 	traffic.Scope = deviceTrafficScope
 	traffic.ConnectionError = errorString(errors.Join(connectionErr, identityErr))
 	traffic.InventoryError = errorString(errors.Join(leaseErr, policyErr))
-	response := ConnectionsResponse{DeviceTrafficResponse: traffic, Connections: make([]ObservedConnection, 0, len(snapshot.Connections))}
+	response := ConnectionsResponse{counter: volume{snapshot.UploadTotal, snapshot.DownloadTotal}, DeviceTrafficResponse: traffic, Connections: make([]ObservedConnection, 0, len(snapshot.Connections))}
 	for index, connection := range snapshot.Connections {
 		entry := ObservedConnection{Connection: connection, OwnerKey: traffic.connectionOwners[index], SourceFamily: connectionSourceFamily(connection)}
 		entry.Upload = nonnegativeBytes(entry.Upload)
