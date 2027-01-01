@@ -9,7 +9,7 @@ import './ai-health.css'
 
 type Sample = { at: number; status: string; http?: number; tunnel_ms?: number; tls_ms?: number; first_ms?: number; chain?: string[]; provider?: string; rule?: string }
 type Report = { progress?:number;daily?:Period[];hourly?:Period[]; id: string; group: string; host: string; latest?: Sample; count: number; reachable: number; failures: number; history?: Sample[] }
-type Mode = { current?:string;members?:string[]; selected: string; options: string[] | null; active: boolean; region?: string }
+type Mode = { stable?:boolean;leaf?:string; current?:string;members?:string[]; selected: string; options: string[] | null; active: boolean; region?: string }
 type Switch = {after_ms?:number; baseline?:number;candidate_ms?:number;score?:number; at: number; service: string; target: string; reason: string; region: string; from: string; to?: string; state: string }
 export type Response = {long_term?:Record<string,Day[]>; policy?:Policy;ranking?:Record<string,Rank[]>; switch_blocked?: boolean; modes?: Record<string, Mode>; switches?: Switch[]; targets: Report[]; enabled: Record<string, boolean>; busy: boolean; warning: string }
 export const labels: Record<string, string> = {
@@ -82,6 +82,8 @@ export function AIHealthPage({ running }: { running: boolean }) {
       <header><h2>{group}</h2><label><input type="checkbox" checked={enabled} disabled={busy} onChange={() => void load('/settings', { method: 'PUT', body: JSON.stringify({ group, enabled: !enabled }) })} /> {t('自动检查')}</label></header>
       {mode && <div className="ai-mode">
         <p>{t('当前策略')}：<strong>{mode.selected}</strong> · {t(!mode.region ? '仅监控' : !enabled || !mode.active || data.switch_blocked ? '自动切换暂停' : '已启用故障切换')}</p>
+        {mode.active && mode.leaf && <p><span className={mode.stable?'pill ok':'pill'}>{t(mode.stable?'独立出口':'跟随地区测速')}</span> <strong>{mode.leaf}</strong></p>}
+        {mode.active && enabled && !data.switch_blocked && <p>{t(mode.stable?'普通测速不会切换此出口。AI 健康检查仍可按策略换路。':'等待普通测速和 AI 入口确认健康后，独立选择当前节点。')}</p>}
         {mode.options?.filter(option => option !== mode.selected).map(option => <button key={option} disabled={busy || !running || !enabled || data.switch_blocked} onClick={() => void select(group, option)}>{option}</button>)}
         {mode.region && <button disabled={busy || !running} onClick={() => void select(group, mode.region!)}>{t('退出智能切换')} · {mode.region}</button>}
         {!!mode.options?.length && <p>{t('点击选项会立即更改该服务的策略。暂停自动检查将暂停故障切换；退出则恢复普通地区组。')}</p>}

@@ -17,20 +17,21 @@ import (
 )
 
 type aiMonitor struct {
-	mu         sync.Mutex
-	progress   map[string]int
-	custom     []aiTarget
-	lastManual time.Time
-	insights   aiInsights
-	quality    qualityBook
-	fail       aiFailover
-	dir        string
-	enabled    map[string]bool
-	history    []aiSample
-	busy       bool
-	last       time.Time
-	warning    string
-	probe      func(context.Context, config.Config, aiTarget) aiSample
+	retryStable map[string]time.Time
+	mu          sync.Mutex
+	progress    map[string]int
+	custom      []aiTarget
+	lastManual  time.Time
+	insights    aiInsights
+	quality     qualityBook
+	fail        aiFailover
+	dir         string
+	enabled     map[string]bool
+	history     []aiSample
+	busy        bool
+	last        time.Time
+	warning     string
+	probe       func(context.Context, config.Config, aiTarget) aiSample
 }
 
 // 每小时一个文件，按 25 个槽轮换，避免每分钟重写整个 24 小时的记录。
@@ -39,7 +40,7 @@ func (m *aiMonitor) bucket(hour int64) string {
 }
 
 func newAIMonitor(store string) *aiMonitor {
-	m := &aiMonitor{dir: filepath.Join(store, "ai-health"), enabled: map[string]bool{"GPT": true, "Claude": true, "Antigravity": true}, probe: probeAI}
+	m := &aiMonitor{retryStable: map[string]time.Time{}, dir: filepath.Join(store, "ai-health"), enabled: map[string]bool{"GPT": true, "Claude": true, "Antigravity": true}, probe: probeAI}
 	m.loadFailover()
 	m.loadQuality()
 	m.loadInsights()

@@ -283,7 +283,9 @@ func (s *Server) failoverAI(parent context.Context, cfg config.Config, rows []ai
 		m.fail.reset(t.Group)
 		return
 	}
-	s.optimizeAI(ctx, cfg, by, health, rows)
+	if !s.stabilizeAI(ctx, cfg, by, health, rows) {
+		s.optimizeAI(ctx, cfg, by, health, rows)
+	}
 }
 
 func (s *Server) sameAIRoute(ctx context.Context, cfg config.Config, want aiRoute, node mihomo.ProxyHealth) bool {
@@ -336,6 +338,8 @@ func (s *Server) commitAI(ctx context.Context, cfg config.Config, r aiRoute, t a
 
 // 页面只展示当前策略确实支持的选项，未能读取内核时不猜测开关状态。
 type aiMode struct {
+	Stable   bool     `json:"stable"`
+	Leaf     string   `json:"leaf,omitempty"`
 	Selected string   `json:"selected"`
 	Current  string   `json:"current"`
 	Members  []string `json:"members"`
@@ -364,6 +368,8 @@ func (s *Server) aiModes(ctx context.Context) map[string]aiMode {
 		route, active := currentAI(by, name)
 		mode.Active = active
 		if active {
+			mode.Stable = route.selection != route.region
+			mode.Leaf = route.leaf
 			mode.Current = route.probeID
 			mode.Members = by[route.selector].OptionProbeIDs
 		}

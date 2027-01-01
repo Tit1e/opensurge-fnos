@@ -51,3 +51,13 @@ it('only opts into smart routing after an explicit click and can restore the reg
   await user.click(await screen.findByRole('button', { name: /退出智能切换/ }))
   expect(api.selectPolicy).toHaveBeenLastCalledWith('Claude', 'US 美国')
 })
+
+it('shows the verified node and distinguishes regional selection without changing the route',async()=>{
+  activateLanguage('zh-Hans')
+  const mode={selected:'智能切换 · Claude · US 美国',region:'US 美国',active:true,options:[],leaf:'US node',stable:true}
+  vi.mocked(request).mockResolvedValue({...response,modes:{Claude:mode}})
+  render(<AIHealthPage running />)
+  expect(await screen.findByText('独立出口')).toBeTruthy()
+  expect(screen.getByText('US node')).toBeTruthy()
+  expect(api.selectPolicy).not.toHaveBeenCalled()
+})

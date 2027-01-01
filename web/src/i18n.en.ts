@@ -1,4 +1,7 @@
 export const englishMessages: Record<string, string> = {
+  '跟随地区测速': 'Following regional latency tests',
+  '普通测速不会切换此出口。AI 健康检查仍可按策略换路。': 'Regional tests no longer move this route. AI health policies can still switch nodes.',
+  '等待普通测速和 AI 入口确认健康后，独立选择当前节点。': 'Waiting for a healthy regional test and AI endpoint check before selecting this node independently.',
   '流量分析': 'Traffic analysis',
   '主动优选': 'Proactive selection',
   '候选预检': 'Candidate test',
