@@ -43,3 +43,30 @@ it('keeps monitoring until explicitly managed and saves only the selected group'
     }),
   )
 })
+
+it('shows comparable candidates and independent progress for AI groups', async () => {
+  activateLanguage('zh-Hans')
+  vi.mocked(request).mockResolvedValue({
+    groups: [],
+    ai_decisions: {
+      GPT: [
+        {
+          at: 1,
+          target: 'openai',
+          result: 'keep',
+          current: 'A',
+          baseline: 245,
+          candidates: [
+            { name: 'B', provider: 'lab', ms: 300, streak: 0, reasons: ['fast'] },
+            { name: 'C', provider: 'lab', ms: 168, streak: 0, reasons: ['fast', 'gain'] },
+          ],
+        },
+      ],
+    },
+  })
+  render(<SmartPage />)
+  await userEvent.click(await screen.findByText(/GPT · 近 24/))
+  expect(screen.getByText(/31.4%/)).toBeTruthy()
+  expect(screen.getByText(/最快候选/).parentElement?.textContent).toContain('lab · C')
+  expect(screen.getByText(/改善不足/)).toBeTruthy()
+})

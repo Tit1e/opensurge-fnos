@@ -1,3 +1,4 @@
+import {DecisionHistory,type Decision} from './DecisionHistory'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, request } from '../api'
 import { PageHeader } from '../components/Common'
@@ -11,7 +12,7 @@ type Sample = { at: number; status: string; http?: number; tunnel_ms?: number; t
 type Report = { progress?:number;daily?:Period[];hourly?:Period[]; id: string; group: string; host: string; latest?: Sample; count: number; reachable: number; failures: number; history?: Sample[] }
 type Mode = { stable?:boolean;leaf?:string; current?:string;members?:string[]; selected: string; options: string[] | null; active: boolean; region?: string }
 type Switch = {after_ms?:number; baseline?:number;candidate_ms?:number;score?:number; at: number; service: string; target: string; reason: string; region: string; from: string; to?: string; state: string }
-export type Response = {long_term?:Record<string,Day[]>; policy?:Policy;ranking?:Record<string,Rank[]>; switch_blocked?: boolean; modes?: Record<string, Mode>; switches?: Switch[]; targets: Report[]; enabled: Record<string, boolean>; busy: boolean; warning: string }
+export type Response = {decision_fault?:boolean;decisions?:Record<string,Decision[]>;long_term?:Record<string,Day[]>; policy?:Policy;ranking?:Record<string,Rank[]>; switch_blocked?: boolean; modes?: Record<string, Mode>; switches?: Switch[]; targets: Report[]; enabled: Record<string, boolean>; busy: boolean; warning: string }
 export const labels: Record<string, string> = {
   optimize:'主动优选',slow:'持续慢响应', pending: '待核实', switched: '切换成功', rolled_back: '验证失败，已回退', unconfirmed: '切换结果待核实', no_candidate: '无可用备用节点',
   ok: '入口正常', auth_required: '可达 · 需要认证', edge_only: '仅确认入口可达', challenge: '人机验证', forbidden: '访问被拒绝',
@@ -75,6 +76,7 @@ export function AIHealthPage({ running }: { running: boolean }) {
     {data?.warning && data.warning !== 'switches' && <p role="alert">{t(data.warning === 'settings' ? '设置读取失败，已暂停自动检查' : '部分历史未能读取或保存')}</p>}
     <p className="ai-note">{t('24 小时响应率只统计收到 HTTP 响应的比例，包括验证和拒绝请求。实际账号和模型可用性需另行确认。')}</p>
     {data?.policy && <QualitySettings policy={data.policy} providers={[...new Set(Object.values(data.ranking??{}).flat().map(n=>n.provider))]} reload={()=>void load()} />}
+    {data?.decision_fault&&<p role="alert">{t('部分历史未能读取或保存')}</p>}
     {data && Object.entries(data.enabled).map(([group, enabled]) => {
       const mode = data.modes?.[group]
       const events = data.switches?.filter(e => e.service === group && Date.now() / 1000 - e.at < 86400) ?? []
@@ -88,6 +90,7 @@ export function AIHealthPage({ running }: { running: boolean }) {
         {mode.region && <button disabled={busy || !running} onClick={() => void select(group, mode.region!)}>{t('退出智能切换')} · {mode.region}</button>}
         {!!mode.options?.length && <p>{t('点击选项会立即更改该服务的策略。暂停自动检查将暂停故障切换；退出则恢复普通地区组。')}</p>}
       </div>}
+      <DecisionHistory rows={data.decisions?.[group]}/>
       <LongRanks days={data.long_term?.[group]??[]}/>
       {mode?.active && mode.current && <Quality group={group} ranks={data.ranking?.[group]??[]} current={mode.current} members={mode.members??[]} busy={!!busy||!running} targets={data.targets.filter(x=>x.group===group&&!x.id.startsWith('extra-'))} until={cooldown(events)}/>}
       {!!events.length && <details className="ai-events"><summary>{t('近 24 小时切换记录')} · {events.length}</summary>

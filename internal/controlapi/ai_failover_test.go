@@ -196,7 +196,7 @@ func TestProactiveSelectionGuard(t *testing.T) {
 		}
 		return []mihomo.ProxyGroup{{Name: "GPT", Type: "Selector", Selected: sel}, {Name: region, Type: "URLTest", Selected: "A", SelectedProbeID: "a", Options: []string{"A", "B"}, OptionProbeIDs: []string{"a", "b"}}, {Name: sel, Type: "Selector", Selected: name, SelectedProbeID: id, Options: []string{region, "A", "B"}, OptionProbeIDs: []string{"", "a", "b"}}}, nil
 	}
-	s := Server{aiHealth: m, fetchProxyGroups: groups}
+	s := Server{decisions: newDecisionBook(t.TempDir()), aiHealth: m, fetchProxyGroups: groups}
 	m.probe = func(context.Context, config.Config, aiTarget) aiSample {
 		return aiSample{Status: "auth_required", First: 380, Chain: []string{"GPT", sel, "B"}}
 	}
@@ -216,6 +216,10 @@ func TestProactiveSelectionGuard(t *testing.T) {
 			m.insights.wins[k] = v
 		}
 		run()
+		logs := s.decisions.history("GPT")
+		if len(logs) != i+1 || len(logs[0].Candidates) != 1 || logs[0].Candidates[0].Streak != i+1 || logs[0].Candidates[0].MS != 350 || (logs[0].Result == "switched") != (i == 2) {
+			t.Fatal(logs)
+		}
 		if i < 2 && len(m.fail.Events) > 0 {
 			t.Fatal("premature")
 		}

@@ -128,6 +128,7 @@ func (h *aiInsights) better(k aiPair, now, base, ms int64, stable bool) bool {
 		}
 	}
 	if !stable || base < 800 || ms <= 0 || ms*10 > base*6 {
+
 		delete(h.wins, k)
 		return false
 	}
@@ -156,7 +157,7 @@ func (s *Server) optimizeAI(ctx context.Context, cfg config.Config, by map[strin
 		}
 		t := aiTargets[i]
 		r, ok := currentAI(by, t.Group)
-		if !ok || !m.enabled[t.Group] || at-h.last[t.Group] < 600 || !m.fail.available(r, at) {
+		if !ok || !m.enabled[t.Group] || at-h.last[t.Group] < 600 {
 			continue
 		}
 		j := slices.IndexFunc(rows, func(x aiSample) bool { return x.ID == t.ID && !x.Manual })
@@ -164,26 +165,51 @@ func (s *Server) optimizeAI(ctx context.Context, cfg config.Config, by map[strin
 			continue
 		}
 		x := rows[j]
+		d := &selectionDecision{At: at, Target: id, Current: r.leaf, Baseline: x.First}
+		if !m.fail.available(r, at) {
+			d.Result = "cooldown"
+			s.decisions.log(t.Group, d)
+			continue
+		}
 		if !goodAI(x.Status) || x.First <= 0 || len(x.Chain) < 3 || x.Chain[len(x.Chain)-1] != r.leaf || !slices.Contains(x.Chain, t.Group) || !slices.Contains(x.Chain, r.selector) {
+			d.Result = "baseline"
+			s.decisions.log(t.Group, d)
 			continue
 		}
 		active := m.quality.lookup(t.Group, r.probeID)
 		if active.Count < 5 || active.Provider == "" || active.Provider != x.Provider {
+			d.Result = "samples"
+			s.decisions.log(t.Group, d)
 			continue
 		}
 		h.last[t.Group] = at
+		defer s.decisions.log(t.Group, d)
 		for _, n := range m.rankedCandidates(r, by, nodes) {
 			if ctx.Err() != nil {
+				d.Result = "interrupted"
 				return
 			}
+
 			q := m.quality.lookup(t.Group, n.ProbeID)
 			if q.Count < 5 || q.OK*active.Count < active.OK*q.Count {
+				if len(d.Candidates) > 0 {
+					continue
+				}
+				if q.Count < 5 {
+					d.Result = "samples"
+				} else {
+					d.Result = "reliability"
+				}
 				continue
 			}
+			d.Result = ""
+			vlog := d.candidate(n.Name, n.Provider)
 			k := aiPair{r, id, n.ProbeID}
 			v := mihomo.CheckAIProvider(ctx, cfg, r.selector, id, n)
 			ok := goodAI(aiStatus(id, v.Code, v.Challenge, "")) && v.MS > 0
 			if !s.sameAIRoute(ctx, cfg, r, n) {
+				d.Result = "route_changed"
+				vlog.Reasons = []string{"route_changed"}
 				return
 			}
 			if ok || v.Code == -1 || v.Code >= 500 {
@@ -192,25 +218,40 @@ func (s *Server) optimizeAI(ctx context.Context, cfg config.Config, by map[strin
 				m.saveInsights()
 				m.mu.Unlock()
 			}
-			if !h.better(k, at, x.First, v.MS, ok) || h.invalid {
+			if ok {
+				vlog.MS = v.MS
+			} else {
+				state, _ := classifyProbe(v)
+				if state == "ok" {
+					state = "unknown"
+				}
+				vlog.Reasons = []string{state}
+			}
+			qualified := h.better(k, at, x.First, v.MS, ok)
+			vlog.explain(x.First, qualified, h.wins[k].n)
+			if !qualified || h.invalid {
 				continue
 			}
 			// 复核其他入口和独立候选。异常切换始终先于主动优化。
 			if slices.ContainsFunc(rows, func(sample aiSample) bool {
 				return hardFailure(sample.Status) && slices.Contains(sample.Chain, t.Group)
 			}) {
+				d.Result = "other_fault"
 				return
 			}
 			ms, pass := testAlternative(ctx, cfg, r, t, n, x.First)
 			if !pass || ms*10 > x.First*6 || !s.sameAIRoute(ctx, cfg, r, n) {
+				d.Result = "recheck"
 				delete(h.wins, k)
 				return
 			}
 			event := aiSwitch{At: time.Now().Unix(), Service: r.service, Target: t.ID, Region: r.region, From: r.leaf, To: n.Name, State: "pending", Reason: "optimize", Baseline: x.First, Candidate: ms, Score: q.Score}
 			if !m.saveSwitch(event, false) {
+				d.Result = "storage"
 				return
 			}
 			event.State, event.After = s.commitAI(ctx, cfg, r, t, n, x.First)
+			d.Result = event.State
 			m.saveSwitch(event, true)
 			s.bark.aiResult(event)
 			m.fail.reset(t.Group)

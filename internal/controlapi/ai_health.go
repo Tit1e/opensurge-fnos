@@ -309,9 +309,13 @@ func (s *Server) handleAIHealth(w http.ResponseWriter, r *http.Request) {
 			m.warning = ""
 		}
 	}
+	var decisions = map[string][]selectionDecision{}
 	var history map[string][]aiDay
 	if r.URL.Query().Has("detail") {
 		history = m.insights.summary(time.Now())
+		for group := range m.enabled {
+			decisions[group] = s.decisions.history(group)
+		}
 	}
-	writeJSON(w, 200, map[string]any{"schema_version": SchemaVersion, "busy": m.busy, "enabled": m.enabled, "warning": m.warning, "switch_blocked": m.fail.blocked, "modes": modes, "ranking": m.quality.Ranks, "long_term": history, "policy": m.quality.Policy, "switches": m.fail.Events, "targets": m.reports(r.URL.Query().Get("detail"), time.Now().Unix())})
+	writeJSON(w, 200, map[string]any{"schema_version": SchemaVersion, "busy": m.busy, "enabled": m.enabled, "warning": m.warning, "switch_blocked": m.fail.blocked, "modes": modes, "ranking": m.quality.Ranks, "long_term": history, "decisions": decisions, "decision_fault": s.decisions.fault(), "policy": m.quality.Policy, "switches": m.fail.Events, "targets": m.reports(r.URL.Query().Get("detail"), time.Now().Unix())})
 }

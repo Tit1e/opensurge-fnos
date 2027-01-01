@@ -133,6 +133,7 @@ func appendScopedSelectors(p *importedProfile, services, regions []string) {
 }
 
 type AIResult struct {
+	Limited   bool   `json:"limited,omitempty"`
 	Speed     int64  `json:"speed,omitempty"`
 	Code      int    `json:"code"`
 	Challenge bool   `json:"challenge"`

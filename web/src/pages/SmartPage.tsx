@@ -1,3 +1,4 @@
+import { DecisionHistory, type Decision, reasons } from './DecisionHistory'
 import { formatRate } from '../trafficFormat'
 import { useState, useEffect, useRef } from 'react'
 import { request } from '../api'
@@ -8,6 +9,8 @@ import './smart.css'
 
 type Mode = 'manual' | 'monitor' | 'managed'
 type Group = {
+  decisions?: Decision[]
+  fallback?: string
   current?: string
   media?: Record<string, { speed: number; score: number; observed: number; samples: number; at: number }>
 
@@ -27,9 +30,15 @@ type Group = {
   days: Day[] | null
   events: { at: number; reason: string; state: string; from: string; to: string; after_ms?: number }[] | null
 }
-type Report = { groups: Group[]; fault: boolean }
+type Report = {
+  decision_fault?: boolean
+  ai_decisions?: Record<string, Decision[]>
+  groups: Group[]
+  fault: boolean
+}
 const modes = { manual: '手动模式', monitor: '仅监控', managed: '智能托管' }
 const labels: Record<string, string> = {
+  ...reasons,
   manual: '手动模式',
   paused: '托管暂停',
   ok: '可达',
@@ -69,6 +78,7 @@ function SmartGroup({ group: g, save, busy }: { group: Group; save: (value: obje
       </p>
       <p className="smart-meta">
         {t(modes[g.mode])} · {t(labels[g.state] || '等待后台采样')} {g.ms > 0 && `${g.ms} ms`}{' '}
+        {g.fallback && ` · GitHub ${t(reasons[g.fallback])} · ${t('备用目标')}`}
         {g.at > 0 && ` · ${g.target} · ${new Date(g.at * 1000).toLocaleTimeString()}`}
       </p>
       {g.state === 'paused' && <p>{t('当前选择与托管范围不符，已停止自动操作。')}</p>}
@@ -141,6 +151,7 @@ function SmartGroup({ group: g, save, busy }: { group: Group; save: (value: obje
             })}
         </details>
       )}
+      {(g.optimize || !!g.decisions?.length) && <DecisionHistory rows={g.decisions} />}
       <LongRanks days={g.days ?? []} />
       <details>
         <summary>
@@ -198,7 +209,7 @@ export function SmartPage() {
           {t(message)}
         </p>
       )}
-      {data?.fault && <p role="alert">{t('部分历史未能读取或保存')}</p>}
+      {(data?.fault || data?.decision_fault) && <p role="alert">{t('部分历史未能读取或保存')}</p>}
       {data?.groups.map((g) => (
         <SmartGroup
           key={[g.service, g.mode, g.region, g.selected, g.optimize].join('/')}
@@ -207,6 +218,14 @@ export function SmartPage() {
           busy={busy || data.fault}
         />
       ))}
+      {data?.ai_decisions && (
+        <section className="panel">
+          <h2>{t('AI 健康')}</h2>
+          {Object.entries(data.ai_decisions).map(([group, rows]) => (
+            <DecisionHistory key={group} group={group} rows={rows} />
+          ))}
+        </section>
+      )}
     </>
   )
 }

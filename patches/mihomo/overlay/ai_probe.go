@@ -26,7 +26,7 @@ func probeAIEndpoint(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
 		return
 	}
-	endpoint := map[string]string{"youtube": "www.youtube.com/generate_204", "disney": "www.disneyplus.com/robots.txt", "spotify": "open.spotify.com/robots.txt", "netflix": "www.netflix.com/robots.txt", "speed256": "speed.cloudflare.com/__down?bytes=262144", "google204": "www.google.com/generate_204", "github": "api.github.com/zen", "social": "x.com/robots.txt", "gemini": "gemini.google.com/robots.txt", "exit": "www.cloudflare.com/cdn-cgi/trace", "chatgpt": "chatgpt.com/", "openai": "api.openai.com/v1/models", "claude": "claude.ai/", "anthropic": "api.anthropic.com/v1/models", "antigravity": "antigravity.google/", "cloudcode": "cloudcode-pa.googleapis.com/", "daily": "daily-cloudcode-pa.googleapis.com/"}[input.Target]
+	endpoint := map[string]string{"youtube": "www.youtube.com/generate_204", "disney": "www.disneyplus.com/robots.txt", "spotify": "open.spotify.com/robots.txt", "netflix": "www.netflix.com/robots.txt", "speed256": "speed.cloudflare.com/__down?bytes=262144", "google204": "www.google.com/generate_204", "github": "github.com/robots.txt", "github-static": "github.githubassets.com/favicons/favicon.svg", "social": "x.com/robots.txt", "gemini": "gemini.google.com/robots.txt", "exit": "www.cloudflare.com/cdn-cgi/trace", "chatgpt": "chatgpt.com/", "openai": "api.openai.com/v1/models", "claude": "claude.ai/", "anthropic": "api.anthropic.com/v1/models", "antigravity": "antigravity.google/", "cloudcode": "cloudcode-pa.googleapis.com/", "daily": "daily-cloudcode-pa.googleapis.com/"}[input.Target]
 	if endpoint == "" {
 		w.WriteHeader(400)
 		return
@@ -109,7 +109,7 @@ func probeAIEndpoint(w http.ResponseWriter, r *http.Request) {
 		render.JSON(w, r, render.M{"code": resp.StatusCode, "ip": ip, "country": loc})
 		return
 	}
-	render.JSON(w, r, render.M{"code": resp.StatusCode, "ms": elapsed, "challenge": resp.Header.Get("cf-mitigated") == "challenge"})
+	render.JSON(w, r, render.M{"code": resp.StatusCode, "ms": elapsed, "limited": resp.StatusCode == 429 || resp.StatusCode == 403 && (resp.Header.Get("X-RateLimit-Remaining") == "0" || resp.Header.Get("Retry-After") != ""), "challenge": resp.Header.Get("cf-mitigated") == "challenge"})
 }
 
 func previewDomain(w http.ResponseWriter, r *http.Request) {

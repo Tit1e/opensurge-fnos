@@ -146,7 +146,7 @@ func TestGeminiPublicProbe(t *testing.T) {
 	for _, v := range []struct {
 		code   int
 		status string
-	}{{200, "ok"}, {400, "unknown"}, {401, "unknown"}, {403, "unknown"}, {429, "unknown"}, {503, "connection_error"}} {
+	}{{200, "ok"}, {400, "unknown"}, {401, "denied"}, {403, "denied"}, {429, "limited"}, {503, "server_error"}} {
 		api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { fmt.Fprintf(w, `{"code":%d,"ms":200}`, v.code) }))
 		cfg := config.Default()
 		cfg.Mihomo.APIAddr = api.URL
@@ -155,5 +155,54 @@ func TestGeminiPublicProbe(t *testing.T) {
 		if got != v.status {
 			t.Fatalf("%d: %s", v.code, got)
 		}
+	}
+}
+
+func TestGithubComparison(t *testing.T) {
+	for _, tc := range []struct {
+		code         int
+		limited      bool
+		backup       int
+		want, reason string
+	}{{200, false, 0, "ok", ""}, {403, true, 200, "ok", "limited"}, {403, false, -1, "denied", "denied"}, {429, false, 403, "denied", "limited"}, {-1, false, -1, "connection_error", "connection_error"}} {
+		var targets []string
+		api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var req struct{ Target string }
+			json.NewDecoder(r.Body).Decode(&req)
+			targets = append(targets, req.Target)
+			if req.Target == "github" {
+				fmt.Fprintf(w, `{"code":%d,"limited":%t,"ms":150}`, tc.code, tc.limited)
+			} else {
+				fmt.Fprintf(w, `{"code":%d,"ms":400}`, tc.backup)
+			}
+		}))
+		cfg := config.Default()
+		cfg.Mihomo.APIAddr = api.URL
+		route := aiRoute{selector: mihomo.AISelector("常用代理", "自动选择")}
+		n := mihomo.ProxyHealth{Name: "A", Provider: "lab"}
+		target, state, ms, reason := primaryProbe(context.Background(), cfg, route, n, "github")
+		n.Name = "B"
+		smartProbe(context.Background(), cfg, route, n, target)
+		api.Close()
+		want := []string{"github", "github"}
+		if tc.reason != "" {
+			want = []string{"github", "github-static", "github-static"}
+		}
+		if !slices.Equal(targets, want) || reason != tc.reason || state != tc.want || state == "ok" && tc.reason != "" && ms != 400 {
+			t.Fatal(targets, state, ms, reason)
+		}
+	}
+	dir := t.TempDir()
+	b := newDecisionBook(dir)
+	now := time.Now().Unix()
+	b.log("test", &selectionDecision{At: now - 86400})
+	d := &selectionDecision{At: now, Baseline: 245}
+	x := d.candidate("A", "lab")
+	x.MS = 168
+	x.explain(245, false, 0)
+	b.log("test", d)
+	rows := newDecisionBook(dir).history("test")
+	if len(rows) != 1 || !slices.Equal(rows[0].Candidates[0].Reasons, []string{"fast", "gain"}) {
+		t.Fatal(rows)
 	}
 }

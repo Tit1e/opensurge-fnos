@@ -66,6 +66,7 @@ type Options struct {
 }
 
 type Server struct {
+	decisions             *decisionBook
 	checkListeners        func(context.Context, config.Config) error
 	configPath            string
 	addr                  string
@@ -314,6 +315,7 @@ func New(options Options) (*Server, error) {
 	}
 	server.lan = newLANAccessController(server)
 	if server.lanMode() {
+		server.decisions = newDecisionBook(server.store.Dir())
 		server.smart = newSmartCenter(server.store.Dir())
 		server.usage = newUsageBook(server.store.Dir())
 		server.aiHealth = newAIMonitor(server.store.Dir())

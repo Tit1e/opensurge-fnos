@@ -26,8 +26,10 @@ type smartConfig struct {
 	Optimize bool   `json:"optimize"`
 }
 type smartReport struct {
-	Media   map[string]mediaSample `json:"media,omitempty"`
-	Current string                 `json:"current,omitempty"`
+	Decisions []selectionDecision    `json:"decisions,omitempty"`
+	Fallback  string                 `json:"fallback,omitempty"`
+	Media     map[string]mediaSample `json:"media,omitempty"`
+	Current   string                 `json:"current,omitempty"`
 	smartConfig
 	Service  string     `json:"service"`
 	Selected string     `json:"selected"`
@@ -240,6 +242,7 @@ func (s *Server) handleSmart(w http.ResponseWriter, r *http.Request) {
 	for _, name := range mihomo.SmartServices {
 		v := c.latest[name]
 		v.Service = name
+		v.Decisions = s.decisions.history(name)
 		v.smartConfig = c.setting(name)
 		v.Selected = by[name].Selected
 		v.Regions = smartRegions(by, name)
@@ -270,7 +273,11 @@ func (s *Server) handleSmart(w http.ResponseWriter, r *http.Request) {
 		}
 		reports = append(reports, v)
 	}
-	writeJSON(w, 200, map[string]any{"groups": reports, "fault": c.invalid})
+	ai := map[string][]selectionDecision{}
+	for _, name := range []string{"GPT", "Claude", "Antigravity"} {
+		ai[name] = s.decisions.history(name)
+	}
+	writeJSON(w, 200, map[string]any{"ai_decisions": ai, "groups": reports, "decision_fault": s.decisions.fault(), "fault": c.invalid})
 }
 func (s *Server) monitorSmart(ctx context.Context) {
 	if s.smart == nil {
@@ -339,21 +346,42 @@ func (s *Server) smartRound(parent context.Context) {
 	c.save()
 	c.mu.Unlock()
 }
-func smartProbe(ctx context.Context, cfg config.Config, r aiRoute, n mihomo.ProxyHealth, target string) (string, int64) {
-	v := mihomo.CheckAIProvider(ctx, cfg, r.selector, target, n)
-	if v.Code == 0 || v.Challenge || v.Code == 429 || v.Code == 403 {
+func classifyProbe(v mihomo.AIResult) (string, int64) {
+	switch {
+	case v.Limited || v.Code == 429:
+		return "limited", 0
+	case v.Challenge || v.Code == 403 || v.Code == 401 || v.Code == 451:
+		return "denied", 0
+	case v.Code == -1:
+		return "connection_error", 0
+	case v.Code >= 500:
+		return "server_error", 0
+	case v.Code >= 200 && v.Code < 300 && v.MS > 0:
+		return "ok", v.MS
+	default:
 		return "unknown", 0
 	}
-	if v.Code == -1 || v.Code >= 500 {
-		return "connection_error", 0
+}
+func smartProbe(ctx context.Context, cfg config.Config, r aiRoute, n mihomo.ProxyHealth, target string) (string, int64) {
+	return classifyProbe(mihomo.CheckAIProvider(ctx, cfg, r.selector, target, n))
+}
+
+// 只有当前出口能决定整轮目标。候选、复核和切换验证不自行改变地址。
+func primaryProbe(ctx context.Context, cfg config.Config, r aiRoute, n mihomo.ProxyHealth, target string) (string, string, int64, string) {
+	state, ms := smartProbe(ctx, cfg, r, n, target)
+	if target != "github" || state == "ok" || ctx.Err() != nil {
+		return target, state, ms, ""
 	}
-	if v.Code >= 200 && v.Code < 300 && v.MS > 0 {
-		return "ok", v.MS
+	fallback, elapsed := smartProbe(ctx, cfg, r, n, "github-static")
+	// 主站明确拒绝时，单一备用站网络异常不足以判定节点失效。
+	if !hardFailure(state) && hardFailure(fallback) {
+		fallback = state
+		elapsed = 0
 	}
-	return "unknown", 0
+	return "github-static", fallback, elapsed, state
 }
 func (c *smartCenter) record(r aiRoute, n mihomo.ProxyHealth, state string, ms int64) {
-	if state == "unknown" {
+	if state != "ok" && !hardFailure(state) {
 		return
 	}
 	c.mu.Lock()
@@ -374,9 +402,9 @@ func (s *Server) smartCheck(ctx context.Context, cfg config.Config, p smartConfi
 	if at-c.trend.last[r.service] >= 600 {
 		target = targets[0]
 	}
-	state, ms := smartProbe(ctx, cfg, r, active, target)
+	target, state, ms, fallback := primaryProbe(ctx, cfg, r, active, target)
 	c.record(r, active, state, ms)
-	report := smartReport{At: at, MS: ms, State: state, Target: target}
+	report := smartReport{Fallback: fallback, At: at, MS: ms, State: state, Target: target}
 	defer func() { c.mu.Lock(); c.latest[r.service] = report; c.mu.Unlock() }()
 	managed := p.Mode == "managed"
 	x := aiSample{At: at, ID: r.service, Status: state, First: ms, Chain: []string{r.service, r.selector, r.leaf}}
@@ -390,6 +418,16 @@ func (s *Server) smartCheck(ctx context.Context, cfg config.Config, p smartConfi
 		return
 	}
 	c.trend.last[r.service] = at
+	d := &selectionDecision{At: at, Current: r.leaf, Target: target, Baseline: ms, Fallback: fallback}
+	trace := managed && p.Optimize && !urgent
+	if trace {
+		defer s.decisions.log(r.service, d)
+		if state != "ok" {
+			d.Result = state
+		} else if !c.fail.available(r, at) {
+			d.Result = "cooldown"
+		}
+	}
 	candidates := r.candidates(by, nodes)
 	s.aiHealth.mu.Lock()
 	quality := s.aiHealth.quality.Ranks["GPT"]
@@ -424,11 +462,12 @@ func (s *Server) smartCheck(ctx context.Context, cfg config.Config, p smartConfi
 	}
 	for _, n := range candidates[:min(len(candidates), 3)] {
 		if ctx.Err() != nil {
+			d.Result = "interrupted"
 			return
 		}
 		status, delay := smartProbe(ctx, cfg, r, n, target)
 		c.record(r, n, status, delay)
-		if status == "connection_error" {
+		if hardFailure(status) {
 			c.quarantine[r.service+"/"+n.ProbeID] = at + 600
 		}
 		if !managed {
@@ -448,25 +487,51 @@ func (s *Server) smartCheck(ctx context.Context, cfg config.Config, p smartConfi
 			}
 		} else {
 			q, a := ranks[n.ProbeID], ranks[r.probeID]
-			if mediaService(r.service) && s.smartQuality(r, n, now).Score < s.smartQuality(r, active, now).Score {
+			if !trace {
 				continue
 			}
-			if !p.Optimize || !c.fail.available(r, at) || !c.trend.better(aiPair{r, target, n.ProbeID}, at, ms, delay, status == "ok" && state == "ok" && q.Count >= 5 && a.Count >= 5 && q.OK*a.Count >= a.OK*q.Count) {
+			x := d.candidate(n.Name, n.Provider)
+			x.MS = delay
+			if state != "ok" {
+				x.Reasons = append(x.Reasons, "baseline")
+			}
+			if status != "ok" {
+				x.Reasons = append(x.Reasons, status)
+			}
+			if q.Count < 5 || a.Count < 5 {
+				x.Reasons = append(x.Reasons, "samples")
+			} else if q.OK*a.Count < a.OK*q.Count {
+				x.Reasons = append(x.Reasons, "reliability")
+			}
+			if mediaService(r.service) && s.smartQuality(r, n, now).Score < s.smartQuality(r, active, now).Score {
+				x.Reasons = append(x.Reasons, "media")
+			}
+			if !c.fail.available(r, at) {
+				x.Reasons = append(x.Reasons, "cooldown")
+			}
+			key := aiPair{r, target, n.ProbeID}
+			pass := c.trend.better(key, at, ms, delay, len(x.Reasons) == 0)
+			x.explain(ms, pass, c.trend.wins[key].n)
+			if !pass {
 				continue
 			}
 		}
 		verified, again := smartProbe(ctx, cfg, r, n, target)
 		if verified != "ok" || !improved(base, again) || reason == "optimize" && again*10 > base*6 {
+			if trace {
+				d.Candidates[len(d.Candidates)-1].Reasons = []string{"recheck"}
+				delete(c.trend.wins, aiPair{r, target, n.ProbeID})
+			}
 			continue
 		}
-		s.smartSwitch(ctx, cfg, r, n, target, base, max(again, delay), reason)
+		d.Result = s.smartSwitch(ctx, cfg, r, n, target, base, max(again, delay), reason)
 		return
 	}
 }
-func (s *Server) smartSwitch(ctx context.Context, cfg config.Config, r aiRoute, n mihomo.ProxyHealth, target string, base, delay int64, reason string) {
+func (s *Server) smartSwitch(ctx context.Context, cfg config.Config, r aiRoute, n mihomo.ProxyHealth, target string, base, delay int64, reason string) string {
 	c := s.smart
 	if ctx.Err() != nil || !s.sameAIRoute(ctx, cfg, r, n) {
-		return
+		return "route_changed"
 	}
 	e := aiSwitch{At: time.Now().Unix(), Service: r.service, Region: r.region, Target: target, From: r.leaf, To: n.Name, Reason: reason, State: "pending", Baseline: base, Candidate: delay}
 	c.mu.Lock()
@@ -477,7 +542,7 @@ func (s *Server) smartSwitch(ctx context.Context, cfg config.Config, r aiRoute, 
 	saved := c.save()
 	c.mu.Unlock()
 	if !saved {
-		return
+		return "storage"
 	}
 	if !s.sameAIRoute(ctx, cfg, r, n) {
 		if reason != "initial" {
@@ -486,7 +551,7 @@ func (s *Server) smartSwitch(ctx context.Context, cfg config.Config, r aiRoute, 
 			c.save()
 			c.mu.Unlock()
 		}
-		return
+		return "route_changed"
 	}
 	_ = mihomo.SelectProxyGroup(ctx, cfg, r.selector, n.Name)
 	confirm, cancel := context.WithTimeout(context.WithoutCancel(ctx), 12*time.Second)
@@ -513,11 +578,12 @@ func (s *Server) smartSwitch(ctx context.Context, cfg config.Config, r aiRoute, 
 		if e.State != "switched" {
 			c.quarantine["init/"+r.service] = time.Now().Unix() + 300
 		}
-		return
+		return e.State
 	}
 	c.mu.Lock()
 	c.fail.Events[0] = e
 	c.save()
 	c.mu.Unlock()
 	s.bark.notify("smart", r.service+" · "+map[string]string{"switched": "智能切换已验证", "rolled_back": "复测未通过，已回退", "unconfirmed": "切换结果待核实"}[e.State])
+	return e.State
 }
