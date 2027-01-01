@@ -1,3 +1,4 @@
+import { formatRate } from '../trafficFormat'
 import { useState, useEffect, useRef } from 'react'
 import { request } from '../api'
 import { watchVisibleRefresh } from '../visibility'
@@ -7,6 +8,9 @@ import './smart.css'
 
 type Mode = 'manual' | 'monitor' | 'managed'
 type Group = {
+  current?: string
+  media?: Record<string, { speed: number; score: number; observed: number; samples: number; at: number }>
+
   service: string
   mode: Mode
   selected: string
@@ -40,11 +44,18 @@ const labels: Record<string, string> = {
   rolled_back: '验证失败，已回退',
   unconfirmed: '切换结果待核实',
 }
-const templates: Record<string, string> = { 选择代理: '通用型', 常用代理: '日常浏览型', AI: '其他 AI' }
+const templates: Record<string, string> = {
+  选择代理: '通用型',
+  常用代理: '日常浏览型',
+  AI: '其他 AI',
+  Netflix: '流媒体型',
+  海外流媒体: '流媒体型',
+}
 function SmartGroup({ group: g, save, busy }: { group: Group; save: (value: object) => void; busy: boolean }) {
   const [mode, setMode] = useState(g.mode),
     [region, setRegion] = useState(g.region || g.regions?.[0] || ''),
     [opt, setOpt] = useState(g.optimize)
+  const metrics = g.current ? g.media?.[g.current] : undefined
   const changed =
     mode !== g.mode || (mode === 'managed' && (opt !== g.optimize || region !== g.region || g.state === 'paused'))
   return (
@@ -104,6 +115,31 @@ function SmartGroup({ group: g, save, busy }: { group: Group; save: (value: obje
             {t('保存并应用')}
           </button>
         </>
+      )}
+      {g.media && (
+        <details className="smart-media">
+          <summary>
+            {t('流媒体质量')} · {metrics ? `${metrics.score}/100` : t('等待后台采样')}
+          </summary>
+          <p>{t('入口可达与响应占 60 分，合成测速占 30 分，实际传输最多加 10 分。无样本项不计分。')}</p>
+          <p>{t('每组每小时最多两次 256 KiB 下载。探测只确认服务入口，不代表可播放或地区解锁。')}</p>
+          {Object.entries(g.media)
+            .sort((a, b) => b[1].score - a[1].score)
+            .map(([id, v]) => {
+              const d = g.days?.find((x) => x.id === id)
+              return (
+                <div key={id} className="ins-row">
+                  <strong>
+                    {d?.name} · {v.score}/100
+                  </strong>
+                  <p>
+                    {t('合成测速')} {v.speed ? formatRate(v.speed) : '—'} · {t('实际传输')}{' '}
+                    {v.samples ? formatRate(v.observed) : '—'}
+                  </p>
+                </div>
+              )
+            })}
+        </details>
       )}
       <LongRanks days={g.days ?? []} />
       <details>

@@ -15,7 +15,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-var SmartServices = []string{"选择代理", "常用代理", "AI"}
+var SmartServices = []string{"选择代理", "常用代理", "AI", MediaGroup, "Netflix"}
 var SmartRegions = []string{"自动选择", "JP 日本", "US 美国", "HK 香港"}
 
 func IsSmartSelector(name string) bool {
@@ -133,6 +133,7 @@ func appendScopedSelectors(p *importedProfile, services, regions []string) {
 }
 
 type AIResult struct {
+	Speed     int64  `json:"speed,omitempty"`
 	Code      int    `json:"code"`
 	Challenge bool   `json:"challenge"`
 	MS        int64  `json:"ms"`

@@ -94,3 +94,50 @@ func TestSmartModes(t *testing.T) {
 		}
 	}
 }
+
+func TestSmartMediaQuotaAndScoring(t *testing.T) {
+	dir := t.TempDir()
+	s := Server{smart: newSmartCenter(dir), usage: newUsageBook(dir)}
+	ctx := context.Background()
+	cfg := config.Default()
+	now := time.Now()
+	at := now.Unix()
+	g := mihomo.MediaGroup
+	sel := mihomo.AISelector(g, "自动选择")
+	r := aiRoute{service: g, selector: sel}
+	n := mihomo.ProxyHealth{Name: "A", ProbeID: "a", Provider: "lab"}
+	var mu sync.Mutex
+	calls := 0
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		var v struct{ Target string }
+		if json.NewDecoder(r.Body).Decode(&v) != nil || v.Target != "speed256" || r.Method != "POST" || r.URL.Path != "/proxies/"+sel+"/ai-probe" {
+			t.Errorf("invalid sample target=%q path=%q want=%q", v.Target, r.URL.Path, "/proxies/"+sel+"/ai-probe")
+		}
+		calls++
+		fmt.Fprint(w, `{"code":200,"speed":4194304}`)
+	}))
+	defer api.Close()
+	cfg.Mihomo.APIAddr = api.URL
+	s.measureMedia(ctx, cfg, r, n, []mihomo.ProxyHealth{{Name: "B", Provider: "lab", ProbeID: "b"}}, at)
+	s.smart.save()
+	s.smart = newSmartCenter(dir)
+	s.measureMedia(ctx, cfg, r, n, nil, at+3599)
+	mu.Lock()
+	defer mu.Unlock()
+	if calls != 2 {
+		t.Fatal(calls)
+	}
+	for i := 0; i < 3; i++ {
+		s.usage.captureMedia(ObservedConnection{Connection: mihomo.Connection{Chains: []string{"A", sel, g}, ProviderChains: []string{"lab", "", ""}}}, 10<<20, at-10+int64(i)*5, 5)
+	}
+	s.smart.trend.add(dayOf(now).Unix(), g, n, true, 200)
+	q := s.smartQuality(r, n, now)
+	if q.Samples != 3 || q.Observed != 2<<20 || q.Score != 99 {
+		t.Fatal(q)
+	}
+	if s.mediaQuality("Netflix", n, at).Observed != 0 {
+		t.Fatal("group leak")
+	}
+}

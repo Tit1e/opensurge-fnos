@@ -170,6 +170,7 @@ func composeImportedPolicySections(cfg config.Config, imported *importedProfile,
 	appendImportedSelectorGroups(imported, tailscaleExitSelectorGroups(cfg))
 	appendAISelectors(imported)
 	if os.Getenv("OPENSURGE_AD_DIR") != "" {
+		appendMediaGroup(imported)
 		appendScopedSelectors(imported, SmartServices, SmartRegions)
 	}
 	appendImportedLocalRoutingGroups(imported, localRouting.Groups)

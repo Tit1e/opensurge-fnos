@@ -53,6 +53,7 @@ type usageData struct {
 	Initialized bool
 }
 type usageBook struct {
+	media map[mediaKey]mediaWindow
 	sync.Mutex
 	usageData
 	path            string
@@ -97,6 +98,11 @@ func dayOf(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
 }
 func (u *usageBook) prune(now time.Time) {
+	for k, v := range u.media {
+		if now.Unix()-v.at > 1800 {
+			delete(u.media, k)
+		}
+	}
 	for k := range u.Hours {
 		if k < now.Unix()-48*3600 {
 			delete(u.Hours, k)
@@ -202,6 +208,7 @@ func (u *usageBook) sample(x ConnectionsResponse) int {
 			continue
 		}
 		remaining = remaining.delta(v)
+		u.captureMedia(c, v.Down, now.Unix(), b.Seconds)
 		owner := c.OwnerKey
 		if owner == "" {
 			owner = unclassifiedOwner

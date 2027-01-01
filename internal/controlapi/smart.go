@@ -17,7 +17,7 @@ import (
 )
 
 // 模板只引用内核白名单内的无凭据探测目标。响应策略按目标区分，拒绝和限流不视为网络故障。
-var smartTargets = map[string][]string{"选择代理": {"google204", "github"}, "常用代理": {"github", "social", "google204"}, "AI": {"gemini"}}
+var smartTargets = map[string][]string{"选择代理": {"google204", "github"}, "常用代理": {"github", "social", "google204"}, "AI": {"gemini"}, mihomo.MediaGroup: {"youtube", "spotify", "disney"}, "Netflix": {"netflix"}}
 
 type smartConfig struct {
 	Mode     string `json:"mode"`
@@ -26,6 +26,8 @@ type smartConfig struct {
 	Optimize bool   `json:"optimize"`
 }
 type smartReport struct {
+	Media   map[string]mediaSample `json:"media,omitempty"`
+	Current string                 `json:"current,omitempty"`
 	smartConfig
 	Service  string     `json:"service"`
 	Selected string     `json:"selected"`
@@ -40,6 +42,8 @@ type smartReport struct {
 	Events   []aiSwitch `json:"events"`
 }
 type smartStore struct {
+	Tested map[string]int64
+	Speed  map[string]mediaSample
 	Config map[string]smartConfig
 	Days   []aiDay
 	Events []aiSwitch
@@ -65,6 +69,17 @@ func newSmartCenter(dir string) *smartCenter {
 	}
 	if c.data.Config == nil {
 		c.data.Config = map[string]smartConfig{}
+	}
+	if c.data.Tested == nil {
+		c.data.Tested = map[string]int64{}
+	}
+	if c.data.Speed == nil {
+		c.data.Speed = map[string]mediaSample{}
+	}
+	for name, p := range c.data.Config {
+		if !slices.Contains(mihomo.SmartServices, name) || !slices.Contains([]string{"manual", "managed", "monitor"}, p.Mode) || p.Mode == "managed" && !slices.Contains(mihomo.SmartRegions, p.Region) {
+			c.invalid = true
+		}
 	}
 	c.fail.streak = map[string]aiStreak{}
 	c.fail.Events = c.data.Events
@@ -232,6 +247,8 @@ func (s *Server) handleSmart(w http.ResponseWriter, r *http.Request) {
 		route, ok := smartRoute(by, name, v.smartConfig)
 		if ok {
 			v.Leaf = route.leaf
+			v.Current = route.probeID
+			v.Media = s.reportMedia(name, route, time.Now())
 			if v.Mode != "managed" {
 				v.Region = route.region
 			}
@@ -239,11 +256,15 @@ func (s *Server) handleSmart(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			v.State = "paused"
 		}
+		if v.At != 0 && time.Now().Unix()-v.At > 150 {
+			v.State = "unknown"
+			v.MS = 0
+		}
 		if v.Mode == "manual" {
 			v.State = "manual"
 		}
 		for _, e := range c.data.Events {
-			if e.Service == name {
+			if e.Service == name && time.Now().Unix()-e.At < 86400 {
 				v.Events = append(v.Events, e)
 			}
 		}
@@ -295,6 +316,11 @@ func (s *Server) smartRound(parent context.Context) {
 	now := time.Now()
 	c.tick++
 	c.mu.Lock()
+	for k, v := range c.data.Speed {
+		if now.Unix()-v.At > 7200 {
+			delete(c.data.Speed, k)
+		}
+	}
 	c.trend.Days = slices.DeleteFunc(c.trend.Days, func(d aiDay) bool { return d.Day < dayOf(now).AddDate(0, 0, -29).Unix() })
 	c.mu.Unlock()
 	for _, service := range mihomo.SmartServices {
@@ -356,7 +382,7 @@ func (s *Server) smartCheck(ctx context.Context, cfg config.Config, p smartConfi
 	x := aiSample{At: at, ID: r.service, Status: state, First: ms, Chain: []string{r.service, r.selector, r.leaf}}
 	urgent := managed && c.fail.ready(r, aiTarget{ID: r.service, Group: r.service}, x)
 	report.Pending = min(c.fail.streak[r.service].n, 3)
-	if managed && r.selection == r.region && state == "ok" && ms <= 3000 && active.Status == "reachable" && s.sameAIRoute(ctx, cfg, r, active) {
+	if managed && r.selection == r.region && c.quarantine["init/"+r.service] <= at && state == "ok" && ms <= 3000 && active.Status == "reachable" && s.sameAIRoute(ctx, cfg, r, active) {
 		s.smartSwitch(ctx, cfg, r, active, target, ms, ms, "initial")
 		return
 	}
@@ -387,9 +413,15 @@ func (s *Server) smartCheck(ctx context.Context, cfg config.Config, p smartConfi
 				cost += 1000*(d.Samples-d.OK)/d.Samples + int(d.Sum/int64(max(d.Measured, 1)))/3
 			}
 		}
+		if mediaService(r.service) {
+			cost -= s.smartQuality(r, n, now).Score * 8
+		}
 		scores[n.ProbeID] = cost
 	}
 	sort.SliceStable(candidates, func(i, j int) bool { return scores[candidates[i].ProbeID] < scores[candidates[j].ProbeID] })
+	if !urgent && state == "ok" {
+		s.measureMedia(ctx, cfg, r, active, candidates, at)
+	}
 	for _, n := range candidates[:min(len(candidates), 3)] {
 		if ctx.Err() != nil {
 			return
@@ -416,6 +448,9 @@ func (s *Server) smartCheck(ctx context.Context, cfg config.Config, p smartConfi
 			}
 		} else {
 			q, a := ranks[n.ProbeID], ranks[r.probeID]
+			if mediaService(r.service) && s.smartQuality(r, n, now).Score < s.smartQuality(r, active, now).Score {
+				continue
+			}
 			if !p.Optimize || !c.fail.available(r, at) || !c.trend.better(aiPair{r, target, n.ProbeID}, at, ms, delay, status == "ok" && state == "ok" && q.Count >= 5 && a.Count >= 5 && q.OK*a.Count >= a.OK*q.Count) {
 				continue
 			}
@@ -441,7 +476,16 @@ func (s *Server) smartSwitch(ctx context.Context, cfg config.Config, r aiRoute, 
 	}
 	saved := c.save()
 	c.mu.Unlock()
-	if !saved || !s.sameAIRoute(ctx, cfg, r, n) {
+	if !saved {
+		return
+	}
+	if !s.sameAIRoute(ctx, cfg, r, n) {
+		if reason != "initial" {
+			c.mu.Lock()
+			c.fail.Events = c.fail.Events[1:]
+			c.save()
+			c.mu.Unlock()
+		}
 		return
 	}
 	_ = mihomo.SelectProxyGroup(ctx, cfg, r.selector, n.Name)
@@ -466,6 +510,9 @@ func (s *Server) smartSwitch(ctx context.Context, cfg config.Config, r aiRoute, 
 	}
 	delete(c.fail.streak, r.service)
 	if reason == "initial" {
+		if e.State != "switched" {
+			c.quarantine["init/"+r.service] = time.Now().Unix() + 300
+		}
 		return
 	}
 	c.mu.Lock()

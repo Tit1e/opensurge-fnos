@@ -26,7 +26,7 @@ func probeAIEndpoint(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(400)
 		return
 	}
-	endpoint := map[string]string{"google204": "www.google.com/generate_204", "github": "api.github.com/zen", "social": "x.com/robots.txt", "gemini": "generativelanguage.googleapis.com/v1beta/models", "exit": "www.cloudflare.com/cdn-cgi/trace", "chatgpt": "chatgpt.com/", "openai": "api.openai.com/v1/models", "claude": "claude.ai/", "anthropic": "api.anthropic.com/v1/models", "antigravity": "antigravity.google/", "cloudcode": "cloudcode-pa.googleapis.com/", "daily": "daily-cloudcode-pa.googleapis.com/"}[input.Target]
+	endpoint := map[string]string{"youtube": "www.youtube.com/generate_204", "disney": "www.disneyplus.com/robots.txt", "spotify": "open.spotify.com/robots.txt", "netflix": "www.netflix.com/robots.txt", "speed256": "speed.cloudflare.com/__down?bytes=262144", "google204": "www.google.com/generate_204", "github": "api.github.com/zen", "social": "x.com/robots.txt", "gemini": "generativelanguage.googleapis.com/v1beta/models", "exit": "www.cloudflare.com/cdn-cgi/trace", "chatgpt": "chatgpt.com/", "openai": "api.openai.com/v1/models", "claude": "claude.ai/", "anthropic": "api.anthropic.com/v1/models", "antigravity": "antigravity.google/", "cloudcode": "cloudcode-pa.googleapis.com/", "daily": "daily-cloudcode-pa.googleapis.com/"}[input.Target]
 	if endpoint == "" {
 		w.WriteHeader(400)
 		return
@@ -70,6 +70,24 @@ func probeAIEndpoint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer resp.Body.Close()
+	if input.Target == "speed256" {
+		// 仅返回定长合成数据的端到端速率；不跟随跳转，不缓存正文。
+		if resp.StatusCode != 200 || resp.ContentLength > 262144 {
+			w.WriteHeader(502)
+			return
+		}
+		n, err := io.Copy(io.Discard, io.LimitReader(resp.Body, 262144))
+		if err != nil || n != 262144 {
+			w.WriteHeader(502)
+			return
+		}
+		total := time.Since(start).Milliseconds()
+		if total < 1 {
+			total = 1
+		}
+		render.JSON(w, r, render.M{"code": 200, "speed": n * 1000 / total})
+		return
+	}
 	if input.Target == "exit" {
 		raw, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		ip, loc := "", ""

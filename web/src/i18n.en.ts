@@ -1,4 +1,10 @@
 export const englishMessages: Record<string, string> = {
+  '流媒体型': 'Streaming',
+  '流媒体质量': 'Streaming quality',
+  '入口可达与响应占 60 分，合成测速占 30 分，实际传输最多加 10 分。无样本项不计分。': 'Reachability and response contribute up to 60 points, synthetic throughput 30, and observed transfers 10. Missing measurements add no points.',
+  '每组每小时最多两次 256 KiB 下载。探测只确认服务入口，不代表可播放或地区解锁。': 'At most two 256 KiB samples per group per hour. Endpoint checks cannot confirm playback or region access.',
+  '合成测速': 'Synthetic speed',
+  '实际传输': 'Observed transfers',
   '智能策略': 'Smart policies',
   '智能策略切换与回退': 'Smart policy switches and rollbacks',
   '自动选择': 'Automatic',
