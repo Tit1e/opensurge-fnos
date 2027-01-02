@@ -1,39 +1,45 @@
 .ad-center {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-  font-size: 14px;
+  gap: 14px;
+  font-size: 13.5px;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
-  --ad-accent: #98edc5;
-  --ad-line: #82998f55;
-  --ad-bar: #48c99e;
+  --ad-accent: var(--action, #98edc5);
+  --ad-line: var(--border, #82998f55);
+  --ad-bar: var(--blue, #48c99e);
 }
 html[data-theme='light'] .ad-center {
-  --ad-accent: #146344;
-  --ad-bar: #147758;
+  --ad-accent: var(--action, #146344);
+  --ad-bar: var(--blue, #147758);
 }
 .ad-center .section {
   padding: 20px;
   margin: 0;
   min-width: 0;
 }
+.ad-center h2 {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  margin: 0 0 8px;
+}
 .ad-center small,
 .ad-center p {
-  font-size: 13px;
+  font-size: 12.5px;
   line-height: 1.6;
-  opacity: 0.82;
+  color: var(--muted, inherit);
 }
 .ad-center article small {
   display: block;
-  margin-top: 4px;
+  margin-top: 3px;
 }
 .ad-flex,
 .ad-center article,
 .ad-center label {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 .ad-space {
@@ -42,12 +48,15 @@ html[data-theme='light'] .ad-center {
 .ad-center article {
   justify-content: space-between;
   border-top: 1px solid var(--ad-line);
-  padding: 15px 0;
+  padding: 13px 0;
+}
+.ad-center article:last-child {
+  padding-bottom: 0;
 }
 .ad-center article > div {
   min-width: 0;
 }
-.ad-center button,
+.ad-center button:not(.primary),
 .ad-center input:not([type='checkbox']),
 .ad-center select,
 .ad-center textarea {
@@ -56,10 +65,20 @@ html[data-theme='light'] .ad-center {
   background: transparent;
   color: inherit;
   font: inherit;
+  font-size: 13px;
   border: 1px solid var(--ad-line);
-  padding: 8px 12px;
-  border-radius: 9px;
-  min-height: 40px;
+  padding: 6px 11px;
+  border-radius: 8px;
+  min-height: 36px;
+}
+.ad-center button:not(.primary) {
+  font-weight: 500;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+.ad-center input:not([type='checkbox']),
+.ad-center select,
+.ad-center textarea {
+  background: var(--soft-os, transparent);
 }
 .ad-center input:not([type='checkbox']) {
   flex: 1 1 200px;
@@ -70,18 +89,18 @@ html[data-theme='light'] .ad-center {
   resize: vertical;
 }
 .ad-center input[type='checkbox'] {
-  width: 18px;
-  height: 18px;
+  width: 16px;
+  height: 16px;
   accent-color: var(--ad-bar);
 }
-.ad-center button:enabled:hover,
+.ad-center button:not(.primary):enabled:hover,
 .ad-center button[aria-pressed='true'] {
-  background: #46bd8d22;
+  background: var(--tint, #46bd8d22);
   border-color: var(--ad-bar);
   color: var(--ad-accent);
 }
 .ad-center button:disabled {
-  opacity: 0.5;
+  opacity: 0.45;
 }
 .ad-center summary,
 .ad-center label,
@@ -89,30 +108,35 @@ html[data-theme='light'] .ad-center {
   cursor: pointer;
 }
 .ad-center details {
-  padding: 10px 0;
+  padding: 8px 0;
 }
 .ad-levels {
-  margin: 18px 0 8px;
+  margin: 14px 0 8px;
+}
+.ad-tabs {
+  gap: 6px;
 }
 .ad-tabs button {
-  flex: 1 0 auto;
+  flex: 0 1 auto;
 }
 .ad-summary,
 .ad-ranks {
   display: grid;
   grid-template-columns: 1fr 2fr;
-  gap: 18px;
+  gap: 20px;
   align-items: center;
 }
 .ad-ranks {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  line-height: 1.8;
+  line-height: 1.75;
 }
 .ad-summary strong {
   display: block;
-  font-size: 32px;
-  letter-spacing: -0.04em;
-  color: var(--ad-accent);
+  font-size: 34px;
+  line-height: 1.1;
+  font-weight: 650;
+  letter-spacing: -0.035em;
+  color: var(--text, var(--ad-accent));
 }
 .ad-summary p {
   margin: 4px 0;
@@ -134,13 +158,14 @@ html[data-theme='light'] .ad-center {
 }
 .ad-trend i {
   background: var(--ad-bar);
-  width: 65%;
-  max-width: 38px;
+  opacity: 0.82;
+  width: 62%;
+  max-width: 34px;
   border-radius: 4px 4px 0 0;
 }
 .ad-trend div:hover,
 .ad-trend div:focus-visible {
-  background: #46bd8d18;
+  background: var(--soft-os, #46bd8d18);
   border-radius: 6px;
 }
 @media (max-width: 760px) {
@@ -149,25 +174,21 @@ html[data-theme='light'] .ad-center {
     grid-template-columns: minmax(0, 1fr);
   }
   .ad-center .section {
-    padding: 14px;
+    padding: 16px;
   }
   .ad-trend small,
   .ad-trend b {
     font-size: 10px;
   }
   .ad-center button {
-    min-height: 43px;
+    min-height: 42px;
   }
   .ad-tabs button {
-    flex-basis: 40%;
+    flex: 1 0 auto;
   }
 }
 @media (forced-colors: active) {
   .ad-trend i {
-    forced-color-adjust: none;
     background: CanvasText;
-  }
-  .ad-center button[aria-pressed='true'] {
-    outline: 2px solid Highlight;
   }
 }

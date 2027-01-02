@@ -40,7 +40,7 @@ export function NotificationsPage() {
       <section className="section ai-group"><h2>{t('本次运行的通知记录')}</h2>
         <p>{t('最多保留 50 条。Bark 接受请求不代表手机已收到，请以手机为准。')}</p>
         {!data.events.length && <p>{t('暂无通知记录')}</p>}
-        {data.events.map((e, i) => <article className="ai-result" key={`${e.at}-${i}`}><time>{new Date(e.at * 1000).toLocaleString()}</time> · {t(status[e.status] ?? e.status)}<div>{e.body}</div></article>)}
+        {data.events.map((e, i) => <article className="ai-result" key={`${e.at}-${i}`}><header><time>{new Date(e.at * 1000).toLocaleString()}</time><span className={`os-pill ${e.status === 'accepted' ? 'ok' : e.status === 'failed' ? 'bad' : 'muted'}`}>{t(status[e.status] ?? e.status)}</span></header><div>{e.body}</div></article>)}
       </section>
     </>}
   </>

@@ -42,10 +42,16 @@ function advice(rows:Item[]) {
   else if(rows.some(x=>/^(iphone\.|mac\.|certificate)/.test(x.id)&&failed(x))) notes.push('核对公网域名、证书、只读下载服务和对应设备密钥。')
   return notes
 }
+function stateTone(state: string) {
+  if (state === 'ok') return 'ok'
+  if (['disabled', 'unknown', 'off', 'inactive'].includes(state)) return 'muted'
+  if (['alternative', 'unconfirmed', 'challenge', 'response', 'expiring', 'stale'].includes(state)) return 'wait'
+  return 'bad'
+}
 function Results({rows}:{rows:Item[]}){
   return <>{advice(rows).map(note=><p key={note}><strong>{t(note)}</strong></p>)}
     {rows.map(x=><article key={x.id}>
-      <header><strong>{x.id.split('.').map(k=>t(names[k]??k)).join(' · ')}</strong><span>{t(states[x.state]??x.state)}</span></header>
+      <header><strong>{x.id.split('.').map(k=>t(names[k]??k)).join(' · ')}</strong><span className={`os-pill ${stateTone(x.state)}`}>{t(states[x.state]??x.state)}</span></header>
       <p>{[x.route&&t(states[x.route]),x.code&&`HTTP ${x.code}`,x.ms&&`${x.ms} ms`,x.count&&`${x.count} ${t(x.id==='tunnel'?'条连接':x.id==='adblock'?'条规则':'个节点')}`,x.failures&&`${t('连续异常')} × ${x.failures}`,x.id==='certificate'&&x.expiry&&`${t('到期时间')} ${new Date(x.expiry*1000).toLocaleDateString()}`,new Date(x.at*1000).toLocaleString()].filter(Boolean).join(' · ')}</p>
     </article>)}
   </>

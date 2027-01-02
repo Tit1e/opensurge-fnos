@@ -1,13 +1,28 @@
 import { useCompactLayout } from '../hooks/useCompactLayout'
-import { Activity, Globe, Network, Layers, ChevronRight } from 'lucide-react'
-import { MonitorSmartphone, ShieldCheck, Wifi } from 'lucide-react'
+import {
+  Activity,
+  ArrowDownToLine,
+  ChevronRight,
+  DatabaseBackup,
+  Globe,
+  Layers,
+  MonitorSmartphone,
+  Network,
+  Power,
+  Radar,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Stethoscope,
+  Waypoints,
+} from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api, request } from '../api'
 import { DeviceTrafficPanel } from '../components/DeviceTrafficPanel'
 import { GatewayHealthCard } from '../components/GatewayHealthCard'
 import { useDeviceTraffic } from '../hooks/useDeviceTraffic'
 import { t } from '../i18n'
-import { formatBytes } from '../trafficFormat'
+import { formatBytes, formatRate } from '../trafficFormat'
 import type { Overview } from '../types'
 import { watchVisibleRefresh } from '../visibility'
 import { labels, type Response as AI } from './AIHealthPage'
@@ -68,6 +83,13 @@ const actions = {
   backup: '立即备份',
 }
 type Action = keyof typeof actions
+const actionIcons: Record<Action, typeof Stethoscope> = {
+  check: Stethoscope,
+  ai: Sparkles,
+  nodes: Radar,
+  feeds: RefreshCw,
+  backup: DatabaseBackup,
+}
 
 function ServiceRows({ ai }: { ai?: AI }) {
   if (!ai) return <p>{t('暂不可用')}</p>
@@ -93,12 +115,14 @@ function ServiceRows({ ai }: { ai?: AI }) {
         return (
           <div key={group} className="nd-row">
             <div>
-              <b>{group}</b>{' '}
-              <span className={good ? 'nd-good' : fresh ? 'nd-warn' : ''}>
-                {fresh
-                  ? t(labels[sample.status] ?? sample.status)
-                  : t(ai.enabled[group] ? '暂无近期样本' : '未开启')}
-              </span>
+              <div className="nd-row-title">
+                <b>{group}</b>
+                <span className={`nd-pill ${good ? 'ok' : fresh ? 'wait' : 'muted'}`}>
+                  {fresh
+                    ? t(labels[sample.status] ?? sample.status)
+                    : t(ai.enabled[group] ? '暂无近期样本' : '未开启')}
+                </span>
+              </div>
               <small>
                 {rank?.name || mode?.selected || '—'} {rank && ` · ${rank.provider} · ${rank.score}/100`}
               </small>
@@ -106,7 +130,7 @@ function ServiceRows({ ai }: { ai?: AI }) {
                 {latest?.host} · {when(sample?.at)}
               </small>
             </div>
-            <div>
+            <div className="nd-row-metric">
               <b>{fresh && sample.first_ms ? `${sample.first_ms} ms` : '—'}</b>
               <small>24 h · {total ? `${Math.round((100 * ok) / total)}%` : '—'}</small>
             </div>
@@ -160,10 +184,10 @@ function Delivery({ report }: { report?: Report }) {
               <b>{t(names[k])}</b>
               <small>{detail}</small>
             </div>
-            <div>
-              <b className={issue || stale ? 'nd-warn' : 'nd-good'}>
+            <div className="nd-row-metric">
+              <span className={`nd-pill ${issue || stale ? 'wait' : 'ok'}`}>
                 {issue ? t(states[issue.state] ?? issue.state) : stale ? t('采样已过期') : t('正常')}
-              </b>
+              </span>
               <small>{when(issue?.at ?? Math.min(...items.map((x) => x.at)))}</small>
             </div>
           </div>
@@ -272,19 +296,67 @@ export function NASDashboard({ overview, go, refresh, onOpenConnections }: Props
       setBusy(undefined)
     }
   }
+  const latestRate = history.at(-1)
+  const activeConnections = active
+    ? active.totals.active_connections + active.gateway_local.active_connections + active.unclassified_connections
+    : undefined
+  const onlineDevices = active?.devices.filter((x) => x.online).length
   const heading = (name: string, page: Area) => (
     <header>
       <h2>{t(name)}</h2>
-      <button onClick={() => go(page)}>{t('查看详情')} ↗</button>
+      <button className="nd-link" onClick={() => go(page)}>
+        {t('查看详情')} ↗
+      </button>
     </header>
+  )
+  const actionButtons = (
+    <div className="nd-actions">
+      <button
+        className="nd-ghost nd-power"
+        disabled={!st || (!running && st.gateway !== 'stopped' && st.runtime_state !== 'interrupted')}
+        onClick={() =>
+          go('network', st?.runtime_state === 'interrupted' ? 'control' : running ? 'bottom' : undefined)
+        }
+      >
+        <Power size={14} aria-hidden="true" />
+        <span>{t(st?.runtime_state === 'interrupted' ? '安全清理旧状态' : running ? '停止网关' : '启动网关')}</span>
+      </button>
+      {(Object.keys(actions) as Action[]).map((key) => {
+        const Icon = actionIcons[key]
+        return (
+          <button
+            className={key === 'check' ? 'primary nd-primary-action' : 'nd-ghost'}
+            key={key}
+            disabled={
+              !!busy || (!running && key !== 'backup' && key !== 'check') || (key === 'feeds' && !feeds.length)
+            }
+            onClick={() => void run(key)}
+          >
+            <Icon size={14} aria-hidden="true" />
+            <span>
+              {t(actions[key])}
+              {busy === key ? ' …' : ''}
+            </span>
+          </button>
+        )
+      })}
+    </div>
   )
   return (
     <div className="nd">
       <header className="nd-head">
-        <div>
-          <h1>{t(mobile ? '家庭网络' : '家庭网络总览')}</h1>
+        <div className="nd-head-title">
+          <div className="nd-head-line">
+            <h1>{t(mobile ? '家庭网络' : '家庭网络总览')}</h1>
+            {!mobile && (
+              <span className={`nd-pill ${running ? 'ok' : 'muted'}`}>
+                <i className="nd-dot" aria-hidden="true" />
+                {t(running ? '正在运行' : st?.gateway ?? '—')}
+              </span>
+            )}
+          </div>
           <small>
-            {t(mobile && overview?.topology === 'same_lan' ? '旁路由模式' : '网关运行时间')} ·{' '}
+            {t(overview?.topology === 'same_lan' ? '旁路由模式' : '网关运行时间')} · {t('网关运行时间')}{' '}
             {running && stats?.started ? duration(Math.max(0, stats.at / 1000 - stats.started)) : '—'}
           </small>
         </div>
@@ -323,9 +395,14 @@ export function NASDashboard({ overview, go, refresh, onOpenConnections }: Props
             <circle cx="86" cy="59" r="2.5" fill="#087859" />
           </svg>
         ) : (
-          <Wifi className="os-router" size={44} aria-hidden="true" />
+          actionButtons
         )}
       </header>
+      {feedback && (
+        <div className="nd-feedback" role="status">
+          {feedback}
+        </div>
+      )}
       {overview?.warnings.map((x) => (
         <div className="notice warn" key={x}>
           {x}
@@ -345,43 +422,94 @@ export function NASDashboard({ overview, go, refresh, onOpenConnections }: Props
           →
         </button>
       )}
+      {!mobile && (
+        <div className="nd-kpi-strip">
+          <button
+            className="nd-kpi"
+            onClick={() => (import.meta.env.MODE === 'fnos' ? go('usage') : onOpenConnections())}
+          >
+            <div className="nd-kpi-top">
+              <span className="nd-kpi-icon blue">
+                <ArrowDownToLine size={15} aria-hidden="true" />
+              </span>
+              <span>{t('下载')}</span>
+              <span className="nd-kpi-arrow">↗</span>
+            </div>
+            <strong className="nd-kpi-num">{active && latestRate ? formatRate(latestRate.download) : '—'}</strong>
+            <small>
+              ↑ {t('上传')} {active && latestRate ? formatRate(latestRate.upload) : '—'}
+            </small>
+          </button>
+          <button className="nd-kpi" onClick={() => onOpenConnections()}>
+            <div className="nd-kpi-top">
+              <span className="nd-kpi-icon violet">
+                <Waypoints size={15} aria-hidden="true" />
+              </span>
+              <span>{t('活跃连接')}</span>
+              <span className="nd-kpi-arrow">↗</span>
+            </div>
+            <strong className="nd-kpi-num">{activeConnections ?? '—'}</strong>
+            <small>{t('实时流量')}</small>
+          </button>
+          <button className="nd-kpi" onClick={() => go('devices')}>
+            <div className="nd-kpi-top">
+              <span className="nd-kpi-icon teal">
+                <MonitorSmartphone size={15} aria-hidden="true" />
+              </span>
+              <span>{t('在线设备')}</span>
+              <span className="nd-kpi-arrow">↗</span>
+            </div>
+            <strong className="nd-kpi-num">{onlineDevices ?? '—'}</strong>
+            <small>{t('设备')}</small>
+          </button>
+          <button className="nd-kpi" onClick={() => go('adblock')}>
+            <div className="nd-kpi-top">
+              <span className="nd-kpi-icon green">
+                <ShieldCheck size={15} aria-hidden="true" />
+              </span>
+              <span>{t('今日拦截')}</span>
+              <span className="nd-kpi-arrow">↗</span>
+            </div>
+            <strong className="nd-kpi-num">{stats?.blocked_today?.toLocaleString() ?? '—'}</strong>
+            <small>{ad ? `${ad.rule_count.toLocaleString()} ${t('条规则')}` : t('广告过滤')}</small>
+          </button>
+        </div>
+      )}
       <div className="nd-grid os-overview">
         <div className="os-traffic">
           <NetworkPulse
-            analysis={import.meta.env.MODE==='fnos'?()=>go('usage'):undefined}
+            analysis={import.meta.env.MODE === 'fnos' ? () => go('usage') : undefined}
             history={history}
             available={!!active}
-            connections={
-              active
-                ? active.totals.active_connections +
-                  active.gateway_local.active_connections +
-                  active.unclassified_connections
-                : undefined
-            }
+            connections={activeConnections}
             open={() => onOpenConnections()}
           />
-          <div className="os-stats">
-            <button onClick={() => go('devices')}>
-              <MonitorSmartphone />
-              <span>
-                <b>{active?.devices.filter((x) => x.online).length ?? '—'}</b>
-                <small>{t('在线设备')}</small>
-              </span>
-            </button>
-            <button onClick={() => go('adblock')}>
-              <ShieldCheck />
-              <span>
-                <b>{stats?.blocked_today?.toLocaleString() ?? '—'}</b>
-                <small>{t('今日拦截')}</small>
-              </span>
-            </button>
-          </div>
+          {mobile && (
+            <div className="os-stats">
+              <button onClick={() => go('devices')}>
+                <MonitorSmartphone />
+                <span>
+                  <b>{onlineDevices ?? '—'}</b>
+                  <small>{t('在线设备')}</small>
+                </span>
+              </button>
+              <button onClick={() => go('adblock')}>
+                <ShieldCheck />
+                <span>
+                  <b>{stats?.blocked_today?.toLocaleString() ?? '—'}</b>
+                  <small>{t('今日拦截')}</small>
+                </span>
+              </button>
+            </div>
+          )}
         </div>
         {mobile && (
           <section className="m-health section">
             <header>
               <h2>{t('网关状态')}</h2>
-              <button onClick={() => go('checkup')}>{t('网络体检')} →</button>
+              <button className="nd-link" onClick={() => go('checkup')}>
+                {t('网络体检')} →
+              </button>
             </header>
             {(
               [
@@ -411,7 +539,9 @@ export function NASDashboard({ overview, go, refresh, onOpenConnections }: Props
           <div className="nd-gateway">
             <header>
               <h2>{t('网关状态')}</h2>
-              <button onClick={() => go('checkup')}>{t('网络体检')} →</button>
+              <button className="nd-link" onClick={() => go('checkup')}>
+                {t('网络体检')} →
+              </button>
             </header>
             <GatewayHealthCard overview={overview} nas />
           </div>
@@ -431,30 +561,7 @@ export function NASDashboard({ overview, go, refresh, onOpenConnections }: Props
           <GatewayHealthCard overview={overview} nas />
         </details>
       )}
-      <div className="nd-actions">
-        <button
-          disabled={!st || (!running && st.gateway !== 'stopped' && st.runtime_state !== 'interrupted')}
-          onClick={() =>
-            go('network', st?.runtime_state === 'interrupted' ? 'control' : running ? 'bottom' : undefined)
-          }
-        >
-          {t(st?.runtime_state === 'interrupted' ? '安全清理旧状态' : running ? '停止网关' : '启动网关')}
-        </button>
-        {(Object.keys(actions) as Action[]).map((key) => (
-          <button
-            className={key === 'check' ? 'primary' : ''}
-            key={key}
-            disabled={
-              !!busy || (!running && key !== 'backup' && key !== 'check') || (key === 'feeds' && !feeds.length)
-            }
-            onClick={() => void run(key)}
-          >
-            {t(actions[key])}
-            {busy === key ? ' …' : ''}
-          </button>
-        ))}
-      </div>
-      {feedback && <div role="status">{feedback}</div>}
+      {mobile && actionButtons}
       <DomainLookup />
       <div className="nd-grid">
         {!mobile && (
@@ -539,7 +646,9 @@ export function NASDashboard({ overview, go, refresh, onOpenConnections }: Props
               {e.body}
               <small>{when(e.at)}</small>
             </div>
-            <span>{t(status[e.status] ?? e.status)}</span>
+            <span className={`nd-pill ${e.status === 'accepted' ? 'ok' : e.status === 'failed' ? 'bad' : 'muted'}`}>
+              {t(status[e.status] ?? e.status)}
+            </span>
           </div>
         ))}
       </section>

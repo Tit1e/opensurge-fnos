@@ -23,7 +23,7 @@ export function BackupsPage(){
     {state&&<section className="section ai-group"><header><h2>{t('配置历史')}</h2><label>{t('保留份数')} <select disabled={busy} value={state.keep} onChange={e=>void run('keep',e.target.value)}>{[5,10,20,50,100].map(n=><option key={n}>{n}</option>)}</select></label></header>
       <p>{t('内容相同的快照合并，下一次备份时按份数轮换。独立的升级归档不受影响。')}</p>
       <button disabled={busy} onClick={()=>void run('list')}>{t('刷新列表')}</button>
-      {state.copies.map(c=><article key={c.id}><header><div><strong>{new Date(c.at).toLocaleString()}</strong> · {Math.ceil(c.size/1024)} KiB<p>{c.id.slice(0,12)} · {t(!c.valid?'校验失败':c.id===state.revision?'当前配置':'校验通过')}</p></div><button disabled={busy||!c.valid||c.id===state.revision} onClick={()=>void run('restore',c.id)}>{t('恢复此版本')}</button></header></article>)}
+      {state.copies.map(c=><article key={c.id}><header><div><strong>{new Date(c.at).toLocaleString()}</strong> · {Math.ceil(c.size/1024)} KiB<p>{c.id.slice(0,12)} <span className={`os-pill ${!c.valid?'bad':c.id===state.revision?'ok':'muted'}`}>{t(!c.valid?'校验失败':c.id===state.revision?'当前配置':'校验通过')}</span></p></div><button disabled={busy||!c.valid||c.id===state.revision} onClick={()=>void run('restore',c.id)}>{t('恢复此版本')}</button></header></article>)}
     </section>}
   </>
 }

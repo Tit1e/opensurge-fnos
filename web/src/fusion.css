@@ -15,21 +15,37 @@ html.fnos {
   --on-blue: #0e1016;
   --sky: #222743;
   --lift: 0 8px 24px #0005;
+  --pill-ok-bg: rgba(98, 226, 181, 0.14);
+  --pill-ok-fg: #6be5b8;
+  --pill-wait-bg: rgba(255, 199, 110, 0.15);
+  --pill-wait-fg: #ffd082;
+  --pill-bad-bg: rgba(255, 118, 118, 0.16);
+  --pill-bad-fg: #ff9494;
+  --pill-muted-bg: rgba(163, 172, 195, 0.14);
+  --pill-muted-fg: #a3acc3;
 }
 html.fnos[data-theme='light'] {
-  --bg: #f2f5fa;
+  --bg: #f4f6fa;
   --surface: #fff;
-  --soft-os: #f4f7fc;
-  --border: #dfe7f3;
-  --text: #14223a;
-  --muted: #596b85;
+  --soft-os: #f5f7fa;
+  --border: #e5e7eb;
+  --text: #111827;
+  --muted: #6b7280;
   --action: #195dc7;
-  --blue: #2668eb;
-  --tint: #e6efff;
-  --ok: #087657;
+  --blue: #2563eb;
+  --tint: #eaf1ff;
+  --ok: #187a33;
   --on-blue: #fff;
-  --sky: #dcecff;
-  --lift: 0 6px 20px #274b851a;
+  --sky: #e3efff;
+  --lift: 0 6px 20px #274b8514;
+  --pill-ok-bg: #e4f9eb;
+  --pill-ok-fg: #187a33;
+  --pill-wait-bg: #fef3c7;
+  --pill-wait-fg: #a15600;
+  --pill-bad-bg: #ffe9ea;
+  --pill-bad-fg: #c4262e;
+  --pill-muted-bg: #f2f4f7;
+  --pill-muted-fg: #5e5e60;
 }
 html.fnos[data-theme] {
   --control-surface: var(--soft-os);
@@ -157,11 +173,12 @@ html.fnos[data-theme] {
 .fnos .os-links button {
   color: var(--muted);
   text-align: left;
-  border-radius: 12px;
-  gap: 12px;
-  min-height: 41px;
-  padding: 10px 13px;
-  font-size: 14px;
+  border-radius: 8px;
+  gap: 10px;
+  min-height: 36px;
+  padding: 7px 10px;
+  font-size: 13.5px;
+  font-weight: 500;
 }
 .fnos .os-links button:is(:hover, [aria-current]),
 .fnos .os-icon:hover,
@@ -296,12 +313,65 @@ html.fnos[data-theme] {
   min-width: 0;
 }
 .fnos .page-header {
-  margin-bottom: 22px;
+  margin-bottom: 18px;
+  align-items: center;
+  gap: 16px;
 }
-.fnos .page-header h1,
+.fnos .page-header small {
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.fnos .page-header h1 {
+  letter-spacing: -0.025em;
+  font-size: 20px;
+  line-height: 1.25;
+  font-weight: 600;
+  margin: 2px 0 4px;
+}
+.fnos .page-header p {
+  font-size: 13px;
+  line-height: 1.55;
+}
 .fnos .nd-head h1 {
-  letter-spacing: -0.045em;
-  font-size: clamp(25px, 3vw, 33px);
+  letter-spacing: -0.025em;
+  font-size: 20px;
+}
+.fnos .os-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+  white-space: nowrap;
+  background: var(--pill-muted-bg);
+  color: var(--pill-muted-fg);
+}
+.fnos .os-pill.ok {
+  background: var(--pill-ok-bg);
+  color: var(--pill-ok-fg);
+}
+.fnos .os-pill.wait {
+  background: var(--pill-wait-bg);
+  color: var(--pill-wait-fg);
+}
+.fnos .os-pill.bad {
+  background: var(--pill-bad-bg);
+  color: var(--pill-bad-fg);
+}
+html.fnos[data-theme] .pill {
+  border-radius: 4px;
+  padding: 2px 7px;
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 500;
+  background: var(--pill-muted-bg);
+  color: var(--pill-muted-fg);
+  border: 0;
 }
 html.fnos[data-theme]
   :is(
@@ -332,8 +402,8 @@ html.fnos[data-theme]
   background: var(--surface);
   color: var(--text);
   border-color: var(--border);
-  border-radius: 19px;
-  box-shadow: 0 3px 15px #0a193805;
+  border-radius: 14px;
+  box-shadow: none;
 }
 html.fnos[data-theme]
   :is(
@@ -455,7 +525,7 @@ html.fnos[data-theme]
   color: var(--text);
   border-color: var(--border);
   accent-color: var(--blue);
-  border-radius: 11px;
+  border-radius: 8px;
 }
 html.fnos[data-theme] :is(input, textarea):focus {
   outline: 2px solid var(--blue);
@@ -466,7 +536,8 @@ html.fnos[data-theme] button.primary {
   background: var(--blue);
   color: var(--on-blue);
   border-color: #0000;
-  border-radius: 12px;
+  border-radius: 8px;
+  font-weight: 550;
 }
 html.fnos[data-theme] .devices-workbench-page {
   --device-surface: var(--surface);
@@ -508,10 +579,24 @@ html.fnos[data-theme] .nd {
 .fnos .os-router {
   border-radius: 32%;
 }
-.fnos .nd-head small {
+html.fnos[data-theme] .nd :is(.section, .nd-gateway) {
+  border-radius: 14px;
+  box-shadow: none;
+}
+html.fnos[data-theme] .nd .gateway-health-card {
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+html.fnos[data-theme] .nd button.primary {
+  border-radius: 8px;
+}
+html.fnos[data-theme] .nd .nd-head small {
+  color: var(--muted);
   letter-spacing: 0;
-  margin-top: 5px;
-  font-weight: 450;
+  margin-top: 4px;
+  font-weight: 400;
 }
 .fnos .os-traffic {
   grid-template-rows: 1fr auto;
@@ -591,23 +676,32 @@ html.fnos .nd .os-stats button:not(.primary) {
 }
 .fnos .nd-gateway {
   justify-content: flex-start;
-  gap: 12px;
+  align-self: stretch;
+  gap: 14px;
 }
 .fnos .nd .nd-gateway .gateway-health-card {
   box-shadow: none;
   border: 0;
   padding: 0;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
 }
 .fnos .nd .gateway-service-strip {
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0;
+  gap: 10px;
   display: grid;
+  align-self: stretch;
+  width: 100%;
 }
 .fnos .nd .gateway-service-state {
-  border-bottom: 1px solid var(--border);
-  gap: 8px;
-  padding: 12px 4px;
+  border: 1px solid var(--border);
+  background: var(--soft-os);
+  border-radius: 10px;
+  gap: 10px;
+  padding: 14px 14px;
   display: flex;
+  align-items: flex-start;
 }
 .fnos .nd .gateway-service-state span:last-child {
   min-width: 0;
@@ -844,24 +938,35 @@ html.fnos .nd .os-stats button:not(.primary) {
   border-top: none;
 }
 .fnos .nd .gateway-service-state {
-  padding: 8px 4px;
+  padding: 14px;
 }
 .fnos .nd .gateway-service-state strong {
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--text);
 }
 .fnos .nd .gateway-service-state small {
   color: var(--muted);
+  margin-top: 2px;
+}
+.fnos .nd .os-details {
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
 }
 .fnos .nd .os-details > summary {
-  padding: 12px 0 0;
+  padding: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.fnos .nd .os-details > summary:hover {
   color: var(--action);
 }
 .fnos .nd .os-details[open] > summary {
   padding-bottom: 12px;
 }
 .fnos .nd-gateway {
-  align-self: start;
+  align-self: stretch;
 }
 .fnos .os-sheet .sidebar-control-row select {
   max-width: 60%;
@@ -884,7 +989,7 @@ html.fnos .nd .os-stats button:not(.primary) {
 html.fnos[data-theme] .policy-health-overview {
   background: var(--border);
   border-color: var(--border);
-  border-radius: 19px;
+  border-radius: 14px;
   color: var(--text);
 }
 html.fnos[data-theme] .policy-health-overview > div {

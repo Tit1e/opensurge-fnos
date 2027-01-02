@@ -139,7 +139,19 @@ export function UpdatesPage() {
         <section className="section ai-group">
           <header>
             <h2>Cloudflare Tunnel · {t('自动恢复')}</h2>
-            <span className="pill">
+            <span
+              className={`os-pill ${
+                !tunnel.at
+                  ? 'muted'
+                  : Date.now() / 1000 - tunnel.at > 180
+                    ? 'wait'
+                    : tunnel.state === 'ok' || tunnel.state === 'recovered'
+                      ? 'ok'
+                      : tunnel.state === 'failed' || tunnel.state === 'limited'
+                        ? 'bad'
+                        : 'wait'
+              }`}
+            >
               {t(
                 !tunnel.at
                   ? '未配置'
