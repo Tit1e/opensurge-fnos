@@ -341,7 +341,7 @@ function SettingsPage({
       ))}
       {panel && (
         <Sheet title={t(panel)} close={() => setPanel('')}>
-          <div className="m-list m-prefs">
+          <div className="os-preferences">
             {panel === '外观与语言' ? (
               <>
                 {appearanceControl}

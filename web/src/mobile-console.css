@@ -112,7 +112,7 @@ html.fnos[data-theme] .m-row + .m-row:not(.primary),
 .fnos .m-caption {
   font-size: 12px;
   color: var(--muted);
-  margin: 18px 4px 8px;
+  margin: 20px 4px 8px;
   font-weight: 550;
   letter-spacing: 0;
 }
@@ -127,19 +127,34 @@ html.fnos[data-theme] .m-row + .m-row:not(.primary),
   padding: 14px;
   line-height: 1.55;
 }
-.m-prefs .sidebar-control-row {
-  width: 100%;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding-block: 12px;
+.fnos .m-settings .m-list {
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: none;
 }
-.m-prefs .os-appearance {
-  padding: 0;
-  margin-bottom: 16px;
+.fnos .m-settings .m-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--muted);
+  background: var(--soft-os);
 }
-.m-prefs input {
-  max-width: 100%;
+.fnos .m-settings .m-row {
+  gap: 12px;
+}
+.fnos .m-settings .m-row strong {
+  font-weight: 500;
+}
+.fnos .m-settings .m-row:is(:hover, :focus-visible) strong {
+  color: var(--action);
+}
+.fnos .os-sheet .os-preferences :is(select, input) {
+  font-size: 16px;
+  min-height: 44px;
+}
+.fnos .os-sheet .os-preferences button:not(.os-switch) {
+  min-height: 44px;
 }
 .fnos .m-action,
 .fnos .m-link,
@@ -617,9 +632,6 @@ html.fnos[data-theme] :is(.m-heading h1, .m-settings, .m-metrics, .m-local, .nd-
   }
   .fnos .os-shell .workspace[data-page='policies'] .evidence-note {
     font-size: 12px;
-  }
-  .fnos .os-shell .workspace[data-page='settings'] .m-row strong {
-    font-weight: 550;
   }
 }
 
